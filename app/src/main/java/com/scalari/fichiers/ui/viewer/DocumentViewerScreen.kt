@@ -107,11 +107,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
 
 sealed interface DocState {
     data object Loading : DocState
     class Html(val doc: RenderedDoc) : DocState
     class Pdf(val pdf: PdfDocument) : DocState
+    class Password(val wrong: Boolean) : DocState
     class Error(val message: String) : DocState
 }
 
@@ -139,14 +143,45 @@ class DocumentViewerModel(app: Application, val file: File) : AndroidViewModel(a
         }
     }
 
+    /** Mot de passe saisi pour un PDF protégé (null si le PDF ne l'est pas). */
+    var password: String? = null
+        private set
+    /** Copie déchiffrée affichée (cache de l'appli), supprimée à la fermeture. */
+    private var decrypted: File? = null
+
     init {
+        load()
+    }
+
+    fun unlock(pw: String) {
+        password = pw
+        load()
+    }
+
+    /** Recharge après un enregistrement qui a remplacé le fichier d'origine. */
+    fun reload() = load()
+
+    private fun load() {
+        val previous = _state.value
+        _state.value = DocState.Loading
+        release(previous)
         viewModelScope.launch(Dispatchers.IO) {
             val result = run {
                 try {
                     when (DocumentConverter.kind(file)) {
-                        DocumentConverter.Kind.PDF -> DocState.Pdf(PdfDocument.open(file))
+                        DocumentConverter.Kind.PDF -> {
+                            val pw = password
+                            if (pw == null) DocState.Pdf(PdfDocument.open(file))
+                            else {
+                                val clear = PdfEditor.decrypt(getApplication(), file, pw)
+                                decrypted = clear
+                                DocState.Pdf(PdfDocument.open(clear))
+                            }
+                        }
                         else -> DocState.Html(DocumentConverter.convert(file))
                     }
+                } catch (e: PdfPasswordRequired) {
+                    DocState.Password(wrong = password != null).also { password = null }
                 } catch (e: DocumentException) {
                     DocState.Error(e.message ?: "Document illisible")
                 } catch (e: SecurityException) {
@@ -171,7 +206,10 @@ class DocumentViewerModel(app: Application, val file: File) : AndroidViewModel(a
     private fun release(state: DocState) {
         when (val s = state) {
             is DocState.Html -> runCatching { s.doc.close() }
-            is DocState.Pdf -> s.pdf.close()
+            is DocState.Pdf -> {
+                s.pdf.close()
+                decrypted?.let { f -> CoroutineScope(Dispatchers.IO).launch { kotlinx.coroutines.delay(500); f.delete() } }
+            }
             else -> Unit
         }
     }
@@ -229,7 +267,7 @@ class PdfDocument private constructor(
                 PdfRenderer(fd)
             } catch (e: SecurityException) {
                 fd.close()
-                throw DocumentException("PDF protégé par mot de passe")
+                throw PdfPasswordRequired()
             } catch (e: Exception) {
                 fd.close()
                 throw DocumentException("PDF illisible ou endommagé")
@@ -272,6 +310,50 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
         webView?.clearMatches()
     }
 
+    // ---- Édition PDF : annotations, formulaire, enregistrement.
+    var annot by remember { mutableStateOf<PdfAnnotations?>(null) }
+    var textAt by remember { mutableStateOf<Pair<Int, androidx.compose.ui.geometry.Offset>?>(null) }
+    var formFields by remember { mutableStateOf<List<FormField>?>(null) }
+    var pendingSave by remember { mutableStateOf<((File) -> Unit)?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val copyTarget = remember(file) {
+        com.scalari.fichiers.data.FileOps.uniqueFile(file.parentFile ?: file, "${file.nameWithoutExtension} (modifié).pdf")
+    }
+    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+    fun runSave(target: File, write: (File) -> Unit) {
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { write(target) } }
+            busy = false
+            ok.onSuccess {
+                annot = null
+                formFields = null
+                com.scalari.fichiers.data.OperationManager.notifyChanged()
+                if (target.absolutePath == file.absolutePath) {
+                    toast("PDF enregistré")
+                    vm.reload()
+                } else {
+                    toast("Copie enregistrée : ${target.name}")
+                }
+            }.onFailure { toast("Enregistrement impossible : ${it.message ?: "erreur"}") }
+        }
+    }
+    fun openForm() {
+        busy = true
+        scope.launch {
+            val fields = withContext(Dispatchers.IO) { runCatching { PdfEditor.readForm(context, file, vm.password) }.getOrNull() }
+            busy = false
+            when {
+                fields == null -> toast("Formulaire illisible")
+                fields.isEmpty() -> toast("Ce PDF n'a pas de champ à remplir. Utilisez « Annoter » → Texte.")
+                else -> formFields = fields
+            }
+        }
+    }
+
+    BackHandler(enabled = annot != null) { if (annot?.dirty == true) confirmDiscard = true else annot = null }
     BackHandler(enabled = searching) { closeSearch() }
     BackHandler(enabled = !searching && canGoBack) { webView?.goBack() }
 
@@ -288,6 +370,21 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                     onNext = { webView?.findNext(true) },
                     onPrevious = { webView?.findNext(false) },
                     onClose = ::closeSearch,
+                )
+            } else if (annot != null) {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { if (annot?.dirty == true) confirmDiscard = true else annot = null }) {
+                            Icon(Icons.Filled.Close, "Quitter l'annotation")
+                        }
+                    },
+                    title = { Text("Annoter") },
+                    actions = {
+                        TextButton(enabled = annot?.dirty == true && !busy, onClick = {
+                            val marks = annot?.marks?.toList().orEmpty()
+                            pendingSave = { target -> runSave(target) { PdfEditor.saveAnnotations(context, file, vm.password, marks, it) } }
+                        }) { Text("Enregistrer") }
+                    },
                 )
             } else {
                 TopAppBar(
@@ -306,9 +403,15 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                         if (state is DocState.Html) {
                             IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Rechercher dans le document") }
                         }
+                        if (state is DocState.Pdf && !secure) {
+                            IconButton(onClick = { annot = PdfAnnotations() }) { Icon(Icons.Filled.Draw, "Annoter, surligner, signer") }
+                        }
                         var menu by remember { mutableStateOf(false) }
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Plus") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (state is DocState.Pdf && !secure) {
+                                DropdownMenuItem(text = { Text("Remplir le formulaire") }, onClick = { menu = false; openForm() })
+                            }
                             DropdownMenuItem(text = { Text("Ouvrir avec…") }, onClick = { menu = false; openExternal() })
                             if (!secure) {
                                 DropdownMenuItem(text = { Text("Partager") }, onClick = { menu = false; FileOpener.share(context, listOf(file)) })
@@ -344,7 +447,18 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                     Text(s.message, textAlign = TextAlign.Center, color = Color(0xFF1D2939))
                     Button(onClick = ::openExternal) { Text("Ouvrir avec une autre application") }
                 }
-                is DocState.Pdf -> PdfViewer(s.pdf)
+                is DocState.Password -> PdfPasswordPrompt(
+                    wrong = s.wrong,
+                    onSubmit = vm::unlock,
+                    onOpenElsewhere = ::openExternal,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                is DocState.Pdf -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) {
+                        PdfViewer(s.pdf, annot, onTextRequest = { page, at -> textAt = page to at })
+                    }
+                    annot?.let { PdfAnnotationToolbar(it) }
+                }
                 is DocState.Html -> DocumentWebView(
                     doc = s.doc,
                     allowExternalLinks = !secure,
@@ -354,6 +468,39 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                 )
             }
         }
+    }
+
+    if (busy) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) { CircularProgressIndicator() }
+    }
+    textAt?.let { (page, at) ->
+        PdfTextDialog(onDismiss = { textAt = null }, onConfirm = { t ->
+            annot?.let { a -> a.marks += PdfMark.Text(page, at, t, a.color.value, PdfAnnotations.TEXT_SIZE) }
+            textAt = null
+        })
+    }
+    formFields?.let { fields ->
+        PdfFormDialog(fields, onDismiss = { formFields = null }, onSave = { values ->
+            pendingSave = { target -> runSave(target) { PdfEditor.saveForm(context, file, vm.password, values, it) } }
+        })
+    }
+    pendingSave?.let { save ->
+        PdfSaveDialog(
+            copyName = copyTarget.name,
+            canReplace = vm.password == null,
+            onDismiss = { pendingSave = null },
+            onCopy = { pendingSave = null; save(copyTarget) },
+            onReplace = { pendingSave = null; save(file) },
+        )
+    }
+    if (confirmDiscard) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Abandonner les annotations ?") },
+            text = { Text("Les tracés non enregistrés seront perdus.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; annot = null }) { Text("Abandonner") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Continuer") } },
+        )
     }
 }
 
@@ -470,7 +617,7 @@ private fun blocked(code: Int = 403) =
     WebResourceResponse("text/plain", "utf-8", code, if (code == 404) "Not Found" else "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 @Composable
-private fun PdfViewer(pdf: PdfDocument) {
+private fun PdfViewer(pdf: PdfDocument, annot: PdfAnnotations?, onTextRequest: (Int, androidx.compose.ui.geometry.Offset) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth
         val viewportWidth = widthPx.toFloat()
@@ -481,19 +628,25 @@ private fun PdfViewer(pdf: PdfDocument) {
         val quality = if (scale > 1.4f) 2 else 1
 
         fun clampOffset(x: Float) = x.coerceIn(-(scale - 1f) * viewportWidth / 2f, (scale - 1f) * viewportWidth / 2f)
+        // En annotation : pas de zoom (le doigt dessine), défilement à deux doigts.
+        LaunchedEffect(annot != null) { if (annot != null) { scale = 1f; offsetX = 0f } }
+        val editing = annot != null
 
         LazyColumn(
             state = listState,
+            userScrollEnabled = !editing,
             contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(editing) {
+                    if (editing) return@pointerInput
                     detectTapGestures(onDoubleTap = {
                         if (scale > 1.05f) { scale = 1f; offsetX = 0f } else scale = 2.5f
                     })
                 }
-                .pointerInput(Unit) {
+                .pointerInput(editing) {
+                    if (editing) return@pointerInput
                     // Pincement (2 doigts) intercepté avant le défilement ; glissement horizontal quand zoomé.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
@@ -518,7 +671,11 @@ private fun PdfViewer(pdf: PdfDocument) {
                 },
         ) {
             items(pdf.pageCount) { index ->
-                PdfPage(pdf, index, widthPx * quality)
+                PdfPage(pdf, index, widthPx * quality) {
+                    if (annot != null) {
+                        PdfMarksLayer(index, annot, listState, onTextRequest = { onTextRequest(index, it) }, modifier = Modifier.fillMaxSize())
+                    }
+                }
             }
         }
         val page by remember { derivedPage(listState) }
@@ -545,7 +702,7 @@ private fun derivedPage(state: androidx.compose.foundation.lazy.LazyListState) =
     }
 
 @Composable
-private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int) {
+private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int, overlay: @Composable () -> Unit = {}) {
     val bitmap by produceState<Bitmap?>(initialValue = null, index, renderWidth) {
         value = pdf.render(index, renderWidth)
     }
@@ -563,5 +720,6 @@ private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int) {
         } else {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
+        overlay()
     }
 }
