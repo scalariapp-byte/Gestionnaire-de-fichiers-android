@@ -42,6 +42,41 @@ class RenderedDoc(
 
 class DocumentException(message: String) : Exception(message)
 
+/**
+ * Détection des images « vides » (fond blanc ou transparent, éventuellement un simple cadre).
+ * Le décodage dépend de la plateforme : Android branche [decoder] (BitmapFactory) ; sans décodeur,
+ * aucune image n'est considérée comme vide.
+ */
+object ImageInspector {
+    /** Décode une image réduite → (pixels ARGB, largeur, hauteur), ou null. */
+    @Volatile
+    var decoder: ((ByteArray) -> Triple<IntArray, Int, Int>?)? = null
+
+    fun isBlank(bytes: ByteArray): Boolean {
+        val (px, w, h) = runCatching { decoder?.invoke(bytes) }.getOrNull() ?: return false
+        return isBlankPixels(px, w, h)
+    }
+
+    /** Vide si l'intérieur (marges de 8 % exclues, où se trouve un éventuel cadre) n'a presque aucun pixel foncé. */
+    fun isBlankPixels(px: IntArray, w: Int, h: Int): Boolean {
+        if (w < 8 || h < 8 || px.size < w * h) return false
+        val mx = maxOf(1, w * 8 / 100)
+        val my = maxOf(1, h * 8 / 100)
+        var ink = 0
+        var total = 0
+        for (y in my until h - my) {
+            for (x in mx until w - mx) {
+                val c = px[y * w + x]
+                val a = c ushr 24
+                val lum = (((c shr 16) and 0xFF) * 3 + ((c shr 8) and 0xFF) * 6 + (c and 0xFF)) / 10
+                if (a > 40 && lum < 215) ink++
+                total++
+            }
+        }
+        return total > 0 && ink * 1000 < total * 5 // moins de 0,5 % de pixels marqués
+    }
+}
+
 /** Accès aux entrées d'une archive ZIP (formats Office Open XML, OpenDocument, EPUB). */
 class ZipSource(file: File) : Closeable {
     private val zip = ZipFile(file)

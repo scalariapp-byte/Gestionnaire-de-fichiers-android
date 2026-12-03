@@ -5,6 +5,7 @@ package com.scalari.fichiers.ui.viewer
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -91,6 +92,7 @@ import com.scalari.fichiers.data.docs.DOC_HOST
 import com.scalari.fichiers.data.docs.DOC_BASE
 import com.scalari.fichiers.data.docs.DocumentConverter
 import com.scalari.fichiers.data.docs.DocumentException
+import com.scalari.fichiers.data.docs.ImageInspector
 import com.scalari.fichiers.data.docs.RenderedDoc
 import com.scalari.fichiers.data.vault.VaultManager
 import com.scalari.fichiers.ui.FileOpener
@@ -119,6 +121,23 @@ class DocumentViewerModel(app: Application, val file: File) : AndroidViewModel(a
 
     @Volatile
     private var cleared = false
+
+    companion object {
+        init {
+            // Décodage réduit (~100-200 px de large) : suffit pour repérer un fond décoratif vide.
+            ImageInspector.decoder = { bytes ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 96 && bounds.outHeight / (sample * 2) >= 64) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.let { bmp ->
+                    val px = IntArray(bmp.width * bmp.height)
+                    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                    Triple(px, bmp.width, bmp.height).also { bmp.recycle() }
+                }
+            }
+        }
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {

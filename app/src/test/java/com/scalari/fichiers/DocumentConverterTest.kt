@@ -107,6 +107,20 @@ class DocumentConverterTest {
         assertFalse(out.contains("<script"))
     }
 
+    @Test
+    fun cadre_vide_detecte_mais_pas_une_illustration() {
+        val w = 100
+        val h = 60
+        val white = -1
+        val gray = 0xFF999999.toInt()
+        // Cadre gris sur fond blanc (fond décoratif) : vide.
+        val frame = IntArray(w * h) { i -> val x = i % w; val y = i / w; if (x < 2 || y < 2 || x > w - 3 || y > h - 3) gray else white }
+        assertTrue(com.scalari.fichiers.data.docs.ImageInspector.isBlankPixels(frame, w, h))
+        // Même cadre avec des lignes de texte au centre : pas vide.
+        val text = frame.copyOf().also { px -> for (y in 20 until 40 step 4) for (x in 15 until 85) px[y * w + x] = 0xFF000000.toInt() }
+        assertFalse(com.scalari.fichiers.data.docs.ImageInspector.isBlankPixels(text, w, h))
+    }
+
     @Test(expected = DocumentException::class)
     fun fichier_endommage_signale() {
         val f = tmp.newFile("casse.docx")

@@ -15,7 +15,7 @@ object DocxConverter {
         val styles = readStyles(zip, rels.values.firstOrNull { it.type.endsWith("/styles") }?.target ?: "word/styles.xml")
         val numbering = readNumbering(zip, rels.values.firstOrNull { it.type.endsWith("/numbering") }?.target ?: "word/numbering.xml")
         val body = zip.open(main)!!.use { input ->
-            Builder(rels, styles.headings, styles.numbering, numbering).run(newXmlParser(input))
+            Builder(zip, rels, styles.headings, styles.numbering, numbering).run(newXmlParser(input))
         }
         val notice = if (body.truncated) "Document très long : seul le début est affiché." else null
         return RenderedDoc.fromHtml(htmlPage(title, body.html, notice), zip)
@@ -168,6 +168,7 @@ object DocxConverter {
     }
 
     private class Builder(
+        private val zip: ZipSource,
         private val rels: Map<String, Rel>,
         private val headings: Map<String, Int>,
         private val styleNumbering: Map<String, Pair<String, Int>>,
@@ -180,6 +181,8 @@ object DocxConverter {
         private val names = ArrayDeque<String>()
         private var inText = false
         private var extentWidthPx: Int? = null
+        private var anchorBehind = false
+        private var anchorNoWrap = false
         private var truncated = false
 
         fun run(p: XmlPullParser): Result {
@@ -234,6 +237,8 @@ object DocxConverter {
                         if (href != null) "<a href=\"${escapeHtml(href)}\">" else "<a>"
                     )
                 }
+                "anchor" -> { anchorBehind = p.attr("behindDoc").let { it == "1" || it == "true" }; anchorNoWrap = false }
+                "wrapNone" -> anchorNoWrap = true
                 "extent" -> p.attr("cx")?.toLongOrNull()?.let { extentWidthPx = (it / 9525).toInt() }
                 "blip" -> p.attrNs("relationships", "embed")?.let { image(it) }
                 "imagedata" -> p.attrNs("relationships", "id")?.let { image(it) }
@@ -275,6 +280,12 @@ object DocxConverter {
                 out().append("<span style=\"color:#98a2b3\">[image]</span>")
                 return
             }
+            // Fond décoratif placé derrière le texte (cadre vide) : sans la mise en page de Word,
+            // il apparaîtrait comme un grand rectangle blanc au milieu du document.
+            if (anchorBehind && anchorNoWrap && zip.bytes(rel.target)?.let { ImageInspector.isBlank(it) } == true) {
+                extentWidthPx = null
+                return
+            }
             val w = extentWidthPx?.takeIf { it in 8..4000 }
             out().append("<img src=\"").append(escapeHtml(rel.target)).append('"')
             if (w != null) out().append(" style=\"width:${w}px\"")
@@ -285,6 +296,7 @@ object DocxConverter {
         private fun end(tag: String) {
             names.removeLastOrNull()
             when (tag) {
+                "anchor" -> { anchorBehind = false; anchorNoWrap = false }
                 "t" -> inText = false
                 "r" -> {
                     val run = runs.removeLastOrNull() ?: return
