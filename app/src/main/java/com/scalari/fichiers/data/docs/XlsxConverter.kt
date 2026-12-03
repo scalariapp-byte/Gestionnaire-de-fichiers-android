@@ -64,19 +64,72 @@ object XlsxConverter {
         return list
     }
 
-    /** Par index de style de cellule (attribut s) : est-ce une date ? un pourcentage ? */
-    private class Styles(val dates: List<Boolean>, val percents: List<Boolean>)
+    /** Par index de style de cellule (attribut s) : date ? pourcentage ? gras ? mise en forme CSS. */
+    private class Styles(
+        val dates: List<Boolean>,
+        val percents: List<Boolean>,
+        val bold: List<Boolean> = emptyList(),
+        val css: List<String?> = emptyList(),
+    )
+
+    private class Font(var bold: Boolean = false, var italic: Boolean = false, var color: String? = null)
+
+    /** Couleur ARGB Excel (« FFRRGGBB ») → « #RRGGBB » ; les couleurs de thème ne sont pas lues. */
+    private fun argb(v: String?): String? {
+        val hex = v?.takeIf { it.length == 8 && it.all { c -> c.isLetterOrDigit() } } ?: return null
+        return "#" + hex.substring(2)
+    }
 
     private fun readStyles(zip: ZipSource, path: String): Styles {
         val custom = HashMap<Int, String>()
         val dates = ArrayList<Boolean>()
         val percents = ArrayList<Boolean>()
+        val fonts = ArrayList<Font>()
+        val fills = ArrayList<String?>()
+        val bold = ArrayList<Boolean>()
+        val css = ArrayList<String?>()
         zip.open(path)?.use { input ->
             val p = newXmlParser(input)
             var inCellXfs = false
+            var inFonts = false
+            var inFills = false
+            var font: Font? = null
+            var fill: String? = null
+            var inFill = false
+            var solid = false
+            // xf en cours : police, remplissage, alignement (enfant <alignment>).
+            var xfFont = 0
+            var xfFill = 0
+            var xfAlign: String? = null
+            var inXf = false
+            fun closeXf() {
+                val f = fonts.getOrNull(xfFont)
+                bold += f?.bold == true
+                val sb = StringBuilder()
+                f?.color?.takeIf { !it.equals("#000000", true) }?.let { sb.append("color:").append(it).append(';') }
+                if (f?.italic == true) sb.append("font-style:italic;")
+                fills.getOrNull(xfFill)?.let { sb.append("background:").append(it).append(';') }
+                when (xfAlign) {
+                    "center", "centerContinuous" -> sb.append("text-align:center;")
+                    "right" -> sb.append("text-align:right;")
+                    "left" -> sb.append("text-align:left;")
+                }
+                css += sb.toString().ifEmpty { null }
+                inXf = false
+            }
             p.walk(
                 onStart = { tag ->
                     when (tag) {
+                        "fonts" -> inFonts = true
+                        "font" -> if (inFonts) font = Font()
+                        "b" -> font?.bold = p.attr("val").let { it == null || it == "1" || it == "true" }
+                        "i" -> font?.italic = p.attr("val").let { it == null || it == "1" || it == "true" }
+                        "color" -> if (font != null) font?.color = argb(p.attr("rgb"))
+                        "fills" -> inFills = true
+                        "fill" -> if (inFills) { inFill = true; fill = null }
+                        "patternFill" -> if (inFill) solid = p.attr("patternType") == "solid"
+                        "fgColor" -> if (inFill && solid) fill = argb(p.attr("rgb"))?.takeIf { !it.equals("#FFFFFF", true) }
+                        "alignment" -> if (inXf) xfAlign = p.attr("horizontal")
                         "numFmt" -> {
                             val id = p.attr("numFmtId")?.toIntOrNull()
                             val code = p.attr("formatCode")
@@ -84,6 +137,11 @@ object XlsxConverter {
                         }
                         "cellXfs" -> inCellXfs = true
                         "xf" -> if (inCellXfs) {
+                            if (inXf) closeXf()
+                            inXf = true
+                            xfFont = p.attr("fontId")?.toIntOrNull() ?: 0
+                            xfFill = p.attr("fillId")?.toIntOrNull() ?: 0
+                            xfAlign = null
                             val id = p.attr("numFmtId")?.toIntOrNull() ?: 0
                             val code = custom[id]
                             dates += if (code != null) NumberFormats.isDateCode(code) else NumberFormats.isBuiltinDate(id)
@@ -91,10 +149,19 @@ object XlsxConverter {
                         }
                     }
                 },
-                onEnd = { tag -> if (tag == "cellXfs") inCellXfs = false },
+                onEnd = { tag ->
+                    when (tag) {
+                        "cellXfs" -> { if (inXf) closeXf(); inCellXfs = false }
+                        "xf" -> if (inCellXfs && inXf) closeXf()
+                        "font" -> if (inFonts) { font?.let { fonts += it }; font = null }
+                        "fonts" -> inFonts = false
+                        "fill" -> if (inFills) { fills += fill; inFill = false }
+                        "fills" -> inFills = false
+                    }
+                },
             )
         }
-        return Styles(dates, percents)
+        return Styles(dates, percents, bold, css)
     }
 
     private fun readSheet(p: XmlPullParser, name: String, shared: List<String>, styles: Styles, date1904: Boolean): Sheet {
@@ -129,6 +196,17 @@ object XlsxConverter {
                     "is" -> inIs = true
                     "t" -> if (inIs) inInlineT = true
                     "rPh" -> if (inIs) inInlineT = false
+                    "col" -> {
+                        // Largeur Excel en caractères → px (≈ 7 px par caractère + marge), bornée.
+                        val min = p.attr("min")?.toIntOrNull() ?: 0
+                        val max = p.attr("max")?.toIntOrNull() ?: min
+                        val w = p.attr("width")?.toDoubleOrNull()
+                        val hidden = p.attr("hidden").let { it == "1" || it == "true" }
+                        if (w != null && min >= 1 && !hidden) {
+                            val px = (w * 7 + 5).toInt().coerceIn(24, 360)
+                            for (c in min..minOf(max, Sheet.MAX_COLS)) sheet.colWidths[c - 1] = px
+                        }
+                    }
                     "mergeCell" -> p.attr("ref")?.split(':')?.let { parts ->
                         val a = SheetRenderer.parseRef(parts[0])
                         val b = parts.getOrNull(1)?.let { SheetRenderer.parseRef(it) }
@@ -157,7 +235,11 @@ object XlsxConverter {
                                 }
                             } ?: v?.let { SheetCell(it) }
                         }
-                        if (cell != null) sheet.put(row, col, cell)
+                        if (cell != null) {
+                            val b = styles.bold.getOrElse(style) { false }
+                            val css = styles.css.getOrNull(style)
+                            sheet.put(row, col, if (b || css != null) SheetCell(cell.text, cell.numeric, b, css) else cell)
+                        }
                     }
                 }
             },

@@ -286,6 +286,7 @@ hr.pb{border:0;border-top:2px dashed #c9ccd3;margin:1.4em 0}
 .tb{border:1px solid #d7dae0;border-radius:6px;padding:6px 8px;margin:.3em 0}
 .sheet-tabs{position:sticky;top:0;background:#fff;padding:6px 0;margin-bottom:8px;border-bottom:1px solid #e1e3e8;z-index:2}
 .sheet-tabs a{display:inline-block;margin:2px 4px 2px 0;padding:4px 10px;border-radius:14px;background:#eef1f6;text-decoration:none;color:#1d2939;font-size:.9em}
+table.nb td,table.nb th{border-color:transparent}
 table.grid{font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:normal}
 table.grid th{background:#f2f4f7;color:#667085;font-weight:500;position:sticky;top:0;white-space:nowrap}
 table.grid th.rh{position:sticky;left:0;z-index:1}

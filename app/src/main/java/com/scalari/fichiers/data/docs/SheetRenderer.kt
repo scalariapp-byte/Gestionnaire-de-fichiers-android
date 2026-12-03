@@ -12,6 +12,8 @@ class Sheet(val name: String) {
     /** ligne → (colonne → cellule), indices à partir de 0. */
     val rows = TreeMap<Int, TreeMap<Int, SheetCell>>()
     val merges = ArrayList<IntArray>() // [r1, c1, r2, c2] inclusifs
+    /** Largeur des colonnes en px (si le fichier l'indique). */
+    val colWidths = HashMap<Int, Int>()
     var truncated = false
 
     fun put(row: Int, col: Int, cell: SheetCell) {
@@ -27,7 +29,8 @@ class Sheet(val name: String) {
     }
 }
 
-class SheetCell(val text: String, val numeric: Boolean = false, val bold: Boolean = false)
+/** [css] : mise en forme supplémentaire de la cellule (couleurs, italique, alignement). */
+class SheetCell(val text: String, val numeric: Boolean = false, val bold: Boolean = false, val css: String? = null)
 
 object SheetRenderer {
 
@@ -71,7 +74,11 @@ object SheetRenderer {
             for (r in r1..r2) for (c in c1..c2) if (r != r1 || c != c1) covered.add(key(r, c))
         }
         sb.append("<div class=\"tw\"><table class=\"grid\"><tr><th class=\"rh\"></th>")
-        for (c in 0..lastCol) sb.append("<th>").append(columnName(c)).append("</th>")
+        for (c in 0..lastCol) {
+            val w = sheet.colWidths[c]
+            if (w != null) sb.append("<th style=\"min-width:").append(w).append("px\">") else sb.append("<th>")
+            sb.append(columnName(c)).append("</th>")
+        }
         sb.append("</tr>")
         var prev = -1
         for ((r, cells) in sheet.rows) {
@@ -93,6 +100,7 @@ object SheetRenderer {
                     if (cs > 1) sb.append(" colspan=\"").append(cs).append('"')
                 }
                 if (cell?.numeric == true) sb.append(" class=\"n\"")
+                cell?.css?.let { sb.append(" style=\"").append(it).append('"') }
                 sb.append('>')
                 if (cell != null) {
                     if (cell.bold) sb.append("<b>")

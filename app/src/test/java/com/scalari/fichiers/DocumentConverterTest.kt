@@ -152,6 +152,31 @@ class DocumentConverterTest {
     }
 
     @Test
+    fun docx_styles_couleur_retrait_fond_et_tableau_sans_bordure() {
+        val f = zip(
+            "styles.docx",
+            mapOf(
+                "word/document.xml" to """<?xml version="1.0"?><w:document xmlns:w="$w"><w:body>
+                    <w:p><w:pPr><w:pStyle w:val="Note"/></w:pPr><w:r><w:t>Remarque</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:ind w:left="720"/><w:shd w:val="clear" w:fill="D9D9D9"/></w:pPr><w:r><w:t>Retrait</w:t></w:r></w:p>
+                    <w:tbl><w:tr><w:tc><w:tcPr><w:shd w:fill="FFFF00"/></w:tcPr><w:p><w:r><w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+                    </w:body></w:document>""",
+                "word/styles.xml" to """<?xml version="1.0"?><w:styles xmlns:w="$w">
+                    <w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:rPr><w:i/><w:color w:val="1F4E79"/></w:rPr></w:style>
+                    <w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/><w:basedOn w:val="Base"/><w:rPr><w:b/></w:rPr></w:style></w:styles>""",
+                "word/_rels/document.xml.rels" to """<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""",
+            ),
+        )
+        val out = html(f)
+        // Style hérité (basedOn) : couleur sur le paragraphe, gras + italique sur le texte.
+        assertTrue(out, out.contains("<div class=\"p\" style=\"color:#1F4E79;\"><b><i>Remarque</i></b></div>"))
+        assertTrue(out, out.contains("background:#D9D9D9;padding:2px 4px;margin-left:48px;"))
+        // Tableau sans style ni bordures déclarées : sans bordure, comme dans Word.
+        assertTrue(out, out.contains("<table class=\"nb\"><tr><td style=\"background:#FFFF00;\">"))
+    }
+
+    @Test
     fun recherche_dans_le_contenu_docx_texte_et_accents() {
         val cs = com.scalari.fichiers.data.docs.ContentSearch
         val docx = zip(

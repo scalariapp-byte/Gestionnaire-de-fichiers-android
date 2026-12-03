@@ -41,7 +41,7 @@ Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui pub
 
 ## Limites connues
 
-- Visionneuse de documents : aperçu fidèle au contenu, pas à la mise en page. Word/OpenDocument conservent titres, styles de texte, listes, tableaux et images ; PowerPoint affiche textes et images diapositive par diapositive ; les formats 97-2003 (.doc, .xls, .ppt) n'affichent que le texte et les valeurs. Formules : valeur enregistrée dans le fichier, sans recalcul. Word/Excel/PowerPoint protégés par mot de passe non pris en charge (« Ouvrir avec… » reste disponible). Un PDF protégé annoté est enregistré en copie sans mot de passe.
+- Visionneuse de documents : texte remis en page pour l'écran du téléphone. Word applique les styles du document (couleurs, gras, retraits, espacements, fonds, police avec ou sans empattement, tableaux avec ou sans bordures) ; Excel reprend largeurs de colonnes, couleurs de texte et de fond, alignements (couleurs de thème non lues) ; OpenDocument conserve titres, styles de texte, listes, tableaux et images ; PowerPoint affiche textes et images diapositive par diapositive ; les formats 97-2003 (.doc, .xls, .ppt) n'affichent que le texte et les valeurs. Formules : valeur enregistrée dans le fichier, sans recalcul. Word/Excel/PowerPoint protégés par mot de passe non pris en charge (« Ouvrir avec… » reste disponible). Un PDF protégé annoté est enregistré en copie sans mot de passe.
 
 - Pas de FTP/SMB, pas d'accès root. Les clouds passent par leurs applis (Drive, OneDrive, Dropbox).
 - Recherche dans le contenu des PDF : Android 15 ou plus récent (API système d'extraction du texte).
