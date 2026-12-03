@@ -154,7 +154,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             Group("Mises à jour") {
-                SwitchItem(Icons.Outlined.Autorenew, "Vérifier automatiquement", "Une fois par jour, sur GitHub", autoUpdate, first = true) {
+                SwitchItem(Icons.Outlined.Autorenew, "Vérifier automatiquement", "Toutes les 6 heures, et à l'ouverture de l'appli", autoUpdate, first = true) {
                     autoUpdate = it
                     UpdateManager.setAutoCheck(context, it)
                 }

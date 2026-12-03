@@ -66,17 +66,24 @@ object UpdateManager {
         schedule(c)
     }
 
-    /** Planifie (ou annule) la vérification quotidienne en arrière-plan. */
+    /** Délai entre deux vérifications en arrière-plan. */
+    private const val BACKGROUND_HOURS = 6L
+
+    /** Délai minimal entre deux vérifications à l'ouverture de l'appli (limite d'appels GitHub : 60/h). */
+    private const val FOREGROUND_MIN_MS = 5 * 60_000L
+
+    /** Planifie (ou annule) la vérification périodique en arrière-plan. */
     fun schedule(c: Context) {
         val wm = WorkManager.getInstance(c)
         if (!isAutoCheckEnabled(c)) {
             wm.cancelUniqueWork(WORK)
             return
         }
-        val request = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
+        val request = PeriodicWorkRequestBuilder<UpdateWorker>(BACKGROUND_HOURS, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        // UPDATE : remplace l'ancienne planification quotidienne sans repartir de zéro.
+        wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     /** Compare « v1.10.0 » et « 1.9.2 » numériquement. */
@@ -111,16 +118,23 @@ object UpdateManager {
                 }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val assets = json.getJSONArray("assets")
-                var apkUrl = ""
-                var size = 0L
+                // APK propre au processeur du téléphone (plus léger), sinon l'APK universel.
+                val abis = Build.SUPPORTED_ABIS.toList()
+                var best: Pair<Int, JSONObject>? = null
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
                     val name = a.getString("name")
-                    if (name.endsWith(".apk") && !name.contains("debug")) {
-                        apkUrl = a.getString("browser_download_url")
-                        size = a.optLong("size")
+                    if (!name.endsWith(".apk") || name.contains("debug")) continue
+                    val abi = abis.indexOfFirst { name.endsWith("-$it.apk") }
+                    val rank = when {
+                        abi >= 0 -> abi // ABI préférée du téléphone en premier
+                        Regex("-v[0-9.]+\\.apk$").containsMatchIn(name) -> 100 // universel
+                        else -> continue // APK pour un autre processeur
                     }
+                    if (best == null || rank < best.first) best = rank to a
                 }
+                val apkUrl = best?.second?.getString("browser_download_url").orEmpty()
+                val size = best?.second?.optLong("size") ?: 0L
                 if (apkUrl.isEmpty()) {
                     lastError = "Aucun APK dans la dernière release"
                     return@runCatching null
@@ -142,7 +156,7 @@ object UpdateManager {
     suspend fun check(c: Context, force: Boolean = false, manual: Boolean = false) {
         val p = prefs(c)
         val now = System.currentTimeMillis()
-        if (!force && now - p.getLong("last_check", 0) < 30 * 60_000L) {
+        if (!force && now - p.getLong("last_check", 0) < FOREGROUND_MIN_MS) {
             p.getString("available", null)?.let { cached ->
                 restore(cached)?.takeIf { isNewer(it.version) }?.let { _state.value = UpdateState.Available(it) }
             }
@@ -274,7 +288,7 @@ object UpdateManager {
     }
 }
 
-/** Vérification quotidienne en arrière-plan. */
+/** Vérification périodique en arrière-plan (toutes les 6 heures, réseau requis). */
 class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         UpdateManager.check(applicationContext, force = true)

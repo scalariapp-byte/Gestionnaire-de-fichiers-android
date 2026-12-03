@@ -13,12 +13,20 @@ android {
         applicationId = "com.scalari.fichiers"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.20.2"
+        versionCode = 28
+        versionName = "1.21.0"
 
-        // Téléphones uniquement (ARM) : n'embarque pas les bibliothèques natives pour émulateurs x86.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    // Un APK par processeur : la mise à jour ne télécharge que le moteur vidéo (VLC, FFmpeg) du téléphone.
+    // - arm64-v8a : quasiment tous les téléphones depuis 2017 ;
+    // - universel (ARM 32 et 64 bits) : téléphones plus anciens et installation manuelle.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = true
         }
     }
 
@@ -73,6 +81,8 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // Bibliothèques natives compressées dans l'APK (VLC pèse ~40 Mo non compressé par processeur).
         jniLibs.useLegacyPackaging = true
+        // Téléphones uniquement (ARM) : pas de bibliothèques natives pour émulateurs x86.
+        jniLibs.excludes += listOf("lib/x86/**", "lib/x86_64/**")
     }
 }
 

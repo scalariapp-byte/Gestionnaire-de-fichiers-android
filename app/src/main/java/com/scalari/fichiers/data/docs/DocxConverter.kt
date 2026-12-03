@@ -354,11 +354,18 @@ object DocxConverter {
             }
         }
 
+        // Dernier fragment écrit : Word découpe souvent un même mot en plusieurs « runs »
+        // de mise en forme identique ; on les fusionne pour un HTML plus léger.
+        private var lastTarget: StringBuilder? = null
+        private var lastEnd = -1
+        private var lastOpen = ""
+
         private fun emitRun(target: StringBuilder, run: Run) {
             val css = StringBuilder()
             if (run.color != null) css.append("color:#").append(run.color).append(';')
-            // Taille Word en demi-points ; 11 pt (sz=22) = taille de base de la page.
-            run.sizeHalfPts?.let { if (it in 8..200 && it != 22) css.append("font-size:").append(String.format(java.util.Locale.ROOT, "%.2f", it / 22.0)).append("em;") }
+            // Taille Word en demi-points, rapportée à 11 pt (sz=22) = taille de base de la page.
+            // Entre 8,5 et 12,5 pt, on garde la taille de base : lecture homogène sur téléphone.
+            run.sizeHalfPts?.let { if (it in 8..200 && (it <= 16 || it >= 26)) css.append("font-size:").append(String.format(java.util.Locale.ROOT, "%.2f", it / 22.0)).append("em;") }
             run.highlight?.let { css.append("background:").append(highlightColor(it)).append(';') }
             val deco = listOfNotNull("underline".takeIf { run.underline }, "line-through".takeIf { run.strike })
             if (deco.isNotEmpty()) css.append("text-decoration:").append(deco.joinToString(" ")).append(';')
@@ -371,7 +378,17 @@ object DocxConverter {
                 "subscript" -> { open.append("<sub>"); close.insert(0, "</sub>") }
             }
             if (css.isNotEmpty()) { open.append("<span style=\"").append(css).append("\">"); close.insert(0, "</span>") }
-            target.append(open).append(run.buf).append(close)
+            val o = open.toString()
+            val c = close.toString()
+            if (c.isNotEmpty() && target === lastTarget && target.length == lastEnd && o == lastOpen) {
+                target.setLength(target.length - c.length)
+                target.append(run.buf).append(c)
+            } else {
+                target.append(o).append(run.buf).append(c)
+            }
+            lastTarget = target
+            lastEnd = target.length
+            lastOpen = o
         }
 
         private fun emitParagraph(para: Para) {
