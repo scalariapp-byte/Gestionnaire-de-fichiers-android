@@ -332,6 +332,9 @@ private fun UnlockedContent(entries: List<VaultEntry>, navigator: AppNavigator, 
                         navigator.image(f.absolutePath, secure = true)
                     } else if (entry.type == FileType.VIDEO || entry.type == FileType.AUDIO) {
                         navigator.player(f.absolutePath, secure = true)
+                    } else if (com.scalari.fichiers.data.docs.DocumentConverter.canView(f.name)) {
+                        // Documents lus dans l'application : le contenu déchiffré ne passe pas par une appli tierce.
+                        navigator.document(f.absolutePath, secure = true)
                     } else {
                         VaultManager.externalOpen = true
                         if (!FileOpener.openExternal(context, f)) {

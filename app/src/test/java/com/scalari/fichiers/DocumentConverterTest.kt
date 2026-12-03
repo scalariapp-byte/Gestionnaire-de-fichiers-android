@@ -1,0 +1,116 @@
+package com.scalari.fichiers
+
+import com.scalari.fichiers.data.docs.DocumentConverter
+import com.scalari.fichiers.data.docs.DocumentException
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** Conversion des documents en HTML (analyseur XML réel fourni par Robolectric). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DocumentConverterTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun zip(name: String, entries: Map<String, String>): File {
+        val f = tmp.newFile(name)
+        ZipOutputStream(f.outputStream()).use { z ->
+            for ((path, content) in entries) {
+                z.putNextEntry(ZipEntry(path))
+                z.write(content.toByteArray())
+                z.closeEntry()
+            }
+        }
+        return f
+    }
+
+    private fun html(f: File): String = DocumentConverter.convert(f).use { doc ->
+        String(doc.resource(doc.startPath)!!.bytes, Charsets.UTF_8)
+    }
+
+    private val w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    @Test
+    fun docx_paragraphes_gras_tableau_et_echappement() {
+        val f = zip(
+            "test.docx",
+            mapOf(
+                "word/document.xml" to """<?xml version="1.0"?><w:document xmlns:w="$w"><w:body>
+                    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Titre</w:t></w:r></w:p>
+                    <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>gras</w:t></w:r><w:r><w:t xml:space="preserve"> &amp; &lt;texte&gt;</w:t></w:r></w:p>
+                    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+                    </w:body></w:document>""",
+                "word/styles.xml" to """<?xml version="1.0"?><w:styles xmlns:w="$w">
+                    <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>""",
+                "word/_rels/document.xml.rels" to """<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""",
+            ),
+        )
+        val out = html(f)
+        assertTrue(out, out.contains("<h1>Titre</h1>"))
+        assertTrue(out, out.contains("<b>gras</b> &amp; &lt;texte&gt;"))
+        assertTrue(out, out.contains("<td><div class=\"p\">A1</div></td><td><div class=\"p\">B1</div></td>"))
+    }
+
+    @Test
+    fun xlsx_chaines_partagees_nombres_et_dates() {
+        val main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        val f = zip(
+            "test.xlsx",
+            mapOf(
+                "xl/workbook.xml" to """<?xml version="1.0"?><workbook xmlns="$main" xmlns:r="$rel"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>""",
+                "xl/_rels/workbook.xml.rels" to """<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                    <Relationship Id="rId1" Type="$rel/worksheet" Target="worksheets/sheet1.xml"/>
+                    <Relationship Id="rId2" Type="$rel/sharedStrings" Target="sharedStrings.xml"/>
+                    <Relationship Id="rId3" Type="$rel/styles" Target="styles.xml"/></Relationships>""",
+                "xl/sharedStrings.xml" to """<?xml version="1.0"?><sst xmlns="$main"><si><t>Loyer</t></si></sst>""",
+                "xl/styles.xml" to """<?xml version="1.0"?><styleSheet xmlns="$main"><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>""",
+                "xl/worksheets/sheet1.xml" to """<?xml version="1.0"?><worksheet xmlns="$main"><sheetData>
+                    <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>812.5</v></c><c r="C1" s="1"><v>46095</v></c></row>
+                    </sheetData></worksheet>""",
+            ),
+        )
+        val out = html(f)
+        assertTrue(out, out.contains("Budget"))
+        assertTrue(out, out.contains("<td>Loyer</td>"))
+        assertTrue(out, out.contains("<td class=\"n\">812,5</td>"))
+        assertTrue(out, out.contains("<td class=\"n\">14/03/2026</td>"))
+    }
+
+    @Test
+    fun rtf_mise_en_forme_et_unicode() {
+        val f = tmp.newFile("test.rtf")
+        f.writeText("{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Arial;}}\\pard\\b Gras\\b0  \\u8364? et caf\\'e9\\par}", Charsets.ISO_8859_1)
+        val out = html(f)
+        assertTrue(out, out.contains("<b>Gras</b>"))
+        assertTrue(out, out.contains("€ et café"))
+        assertFalse(out, out.contains("Arial"))
+    }
+
+    @Test
+    fun html_deguise_en_doc_sans_script() {
+        val f = tmp.newFile("export.doc")
+        f.writeText("<html><body><p>Bonjour</p><script>alert(1)</script></body></html>")
+        val out = html(f)
+        assertTrue(out.contains("Bonjour"))
+        assertFalse(out.contains("<script"))
+    }
+
+    @Test(expected = DocumentException::class)
+    fun fichier_endommage_signale() {
+        val f = tmp.newFile("casse.docx")
+        f.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3))
+        DocumentConverter.convert(f)
+    }
+}

@@ -62,6 +62,7 @@ import com.scalari.fichiers.ui.analyzer.FolderSizesScreen
 import com.scalari.fichiers.ui.analyzer.InstalledApksScreen
 import com.scalari.fichiers.ui.vault.VaultScreen
 import com.scalari.fichiers.data.vault.VaultManager
+import com.scalari.fichiers.ui.viewer.DocumentViewerScreen
 import com.scalari.fichiers.ui.viewer.ImageViewerScreen
 import com.scalari.fichiers.ui.viewer.TextEditorScreen
 
@@ -73,6 +74,7 @@ object Routes {
     const val CATEGORY = "category/{name}"
     const val TEXT = "text?path={path}"
     const val IMAGE = "image?path={path}&secure={secure}"
+    const val DOCUMENT = "document?path={path}&secure={secure}"
     const val VAULT = "vault"
     const val TAB_FILES = "files"
     const val ANALYZER = "analyzer?root={root}"
@@ -94,6 +96,7 @@ object Routes {
     fun category(c: Category) = "category/${c.name}"
     fun text(path: String) = "text?path=${Uri.encode(path)}"
     fun image(path: String, secure: Boolean = false) = "image?path=${Uri.encode(path)}&secure=$secure"
+    fun document(path: String, secure: Boolean = false) = "document?path=${Uri.encode(path)}&secure=$secure"
 }
 
 /** Actions de navigation partagées par les écrans. */
@@ -118,6 +121,7 @@ class AppNavigator(private val nav: NavHostController) {
     fun category(c: Category) = if (c == Category.RECENT) tab(Tab.RECENT) else nav.navigate(Routes.category(c))
     fun text(path: String) = nav.navigate(Routes.text(path))
     fun image(path: String, secure: Boolean = false) = nav.navigate(Routes.image(path, secure))
+    fun document(path: String, secure: Boolean = false) = nav.navigate(Routes.document(path, secure))
     fun vault() = tab(Tab.VAULT)
     fun analyzer(root: String? = null) = nav.navigate("analyzer?root=${Uri.encode(root ?: "")}")
     fun analyzerFolders(path: String?) = nav.navigate("analyzer/folders?path=${Uri.encode(path ?: "")}")
@@ -133,6 +137,7 @@ class AppNavigator(private val nav: NavHostController) {
         item.type == com.scalari.fichiers.data.FileType.IMAGE -> { image(item.path); true }
         item.type == com.scalari.fichiers.data.FileType.VIDEO || item.type == com.scalari.fichiers.data.FileType.AUDIO -> { player(item.path); true }
         com.scalari.fichiers.data.FileTypes.isTextEditable(item) -> { text(item.path); true }
+        com.scalari.fichiers.data.docs.DocumentConverter.canView(item.name) -> { document(item.path); true }
         else -> false
     }
     fun trash() = nav.navigate(Routes.TRASH)
@@ -272,6 +277,16 @@ private fun AppNavHost() {
             arguments = listOf(pathArg, navArgument("secure") { type = NavType.BoolType; defaultValue = false }),
         ) { entry ->
             ImageViewerScreen(
+                path = entry.arguments?.getString("path") ?: "",
+                secure = entry.arguments?.getBoolean("secure") ?: false,
+                onBack = navigator::back,
+            )
+        }
+        composable(
+            Routes.DOCUMENT,
+            arguments = listOf(pathArg, navArgument("secure") { type = NavType.BoolType; defaultValue = false }),
+        ) { entry ->
+            DocumentViewerScreen(
                 path = entry.arguments?.getString("path") ?: "",
                 secure = entry.arguments?.getBoolean("secure") ?: false,
                 onBack = navigator::back,

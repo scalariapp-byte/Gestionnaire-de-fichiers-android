@@ -44,9 +44,9 @@ object FileTypes {
     private val image = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "ico")
     private val video = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "flv", "wmv", "ts", "mpg", "mpeg")
     private val audio = setOf("mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "wma", "amr", "mid", "midi")
-    private val document = setOf("doc", "docx", "odt", "rtf", "epub")
-    private val spreadsheet = setOf("xls", "xlsx", "ods", "csv", "tsv")
-    private val presentation = setOf("ppt", "pptx", "odp")
+    private val document = setOf("doc", "docx", "docm", "dot", "dotx", "dotm", "odt", "ott", "rtf", "epub")
+    private val spreadsheet = setOf("xls", "xlsx", "xlsm", "xlt", "xltx", "xltm", "ods", "ots", "csv", "tsv")
+    private val presentation = setOf("ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm", "odp", "otp")
     private val text = setOf("txt", "md", "log", "ini", "cfg", "conf", "properties", "nfo", "srt", "vtt")
     private val code = setOf(
         "kt", "kts", "java", "py", "js", "ts", "jsx", "tsx", "html", "htm", "css", "xml", "json", "yml",

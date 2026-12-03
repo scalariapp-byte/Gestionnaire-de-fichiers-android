@@ -13,6 +13,7 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Aucune permiss
 - **Catégories** (via MediaStore) : images, vidéos, audio, documents, archives, APK, gros fichiers (> 50 Mo), récents (30 jours).
 - **Accueil** : espace utilisé par volume, raccourcis (Téléchargements, DCIM…), favoris, fichiers récents.
 - **Visionneuse d'images** intégrée : balayage entre les images du dossier, zoom au pincement et double-tap.
+- **Visionneuse de documents** intégrée, hors ligne : PDF (pages rendues par le système, zoom au pincement et double-tap), Word (.docx, .doc), Excel (.xlsx, .xls), PowerPoint (.pptx, .ppt), OpenDocument (.odt, .ods, .odp), RTF et livres EPUB (chapitres, sommaire). Recherche dans le texte. Les documents du coffre s'ouvrent aussi sans passer par une application tierce.
 - **Éditeur de texte** intégré (txt, md, json, code…) avec enregistrement atomique.
 - **Partage**, **ouvrir avec…**, installation d'APK, **propriétés** (taille récursive, nombre de fichiers, droits).
 - Thème clair / sombre / système, couleurs dynamiques (Android 12+).
@@ -35,6 +36,8 @@ Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui pub
 - `REQUEST_INSTALL_PACKAGES` : installer des APK depuis l'application.
 
 ## Limites connues
+
+- Visionneuse de documents : aperçu fidèle au contenu, pas à la mise en page. Word/OpenDocument conservent titres, styles de texte, listes, tableaux et images ; PowerPoint affiche textes et images diapositive par diapositive ; les formats 97-2003 (.doc, .xls, .ppt) n'affichent que le texte et les valeurs. Formules : valeur enregistrée dans le fichier, sans recalcul. Fichiers protégés par mot de passe non pris en charge (« Ouvrir avec… » reste disponible).
 
 - Pas de RAR/7z (ZIP uniquement), pas de FTP/SMB/cloud, pas d'accès root.
 - `Android/data` et `Android/obb` restent inaccessibles sur Android 11+ (restriction système).
