@@ -63,6 +63,21 @@ class DocumentConverterTest {
     }
 
     @Test
+    fun docx_paragraphes_vides_regroupes() {
+        val empty = "<w:p/>".repeat(12)
+        val f = zip(
+            "vides.docx",
+            mapOf(
+                "word/document.xml" to """<?xml version="1.0"?><w:document xmlns:w="$w"><w:body>
+                    <w:p><w:r><w:t>Titre</w:t></w:r></w:p>$empty<w:p><w:r><w:t>Suite</w:t></w:r></w:p>
+                    </w:body></w:document>""",
+            ),
+        )
+        val out = html(f)
+        assertTrue(out, out.contains("<div class=\"p\">Titre</div><div class=\"p\"></div><div class=\"p\">Suite</div>"))
+    }
+
+    @Test
     fun xlsx_chaines_partagees_nombres_et_dates() {
         val main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
         val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
