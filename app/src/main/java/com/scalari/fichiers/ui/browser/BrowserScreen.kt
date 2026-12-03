@@ -610,7 +610,6 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                 selected = item.path in state.selected || item.path == hoverTarget,
                                 onClick = { onItemClick(item) },
                                 onLongClick = longClickFor(item),
-                            compact = globalSettings.compact,
                                 gallery = globalSettings.gallery,
                             )
                         }
@@ -628,6 +627,7 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                             selected = item.path in state.selected || item.path == hoverTarget,
                             onClick = { onItemClick(item) },
                             onLongClick = longClickFor(item),
+                            compact = globalSettings.compact,
                             supporting = if (showParentInSubtitle) {
                                 item.file.parentFile?.toRelativeString(state.currentDir)?.ifEmpty { "." } ?: ""
                             } else {
