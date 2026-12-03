@@ -60,6 +60,10 @@ import com.scalari.fichiers.ui.vault.SecureWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
 @Composable
@@ -126,6 +130,9 @@ private fun ImagePager(
         var zoomed by remember { mutableStateOf(false) }
         var confirmDelete by remember { mutableStateOf(false) }
         var info by remember { mutableStateOf(false) }
+        var confirmGps by remember { mutableStateOf(false) }
+        // Position GPS de la photo affichée (recalculée à chaque changement de page ou après effacement).
+        var gpsVersion by remember { mutableStateOf(0) }
         HorizontalPager(
             state = pager,
             userScrollEnabled = !zoomed,
@@ -142,6 +149,9 @@ private fun ImagePager(
         }
 
         val current = list.getOrNull(pager.currentPage) ?: list.last()
+        val hasGps by produceState(false, current, gpsVersion) {
+            value = withContext(Dispatchers.IO) { com.scalari.fichiers.data.PhotoPrivacy.hasLocation(current) }
+        }
         AnimatedVisibility(visible = chrome, enter = fadeIn(), exit = fadeOut()) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -162,6 +172,9 @@ private fun ImagePager(
                     IconButton(onClick = { FileOpener.share(context, listOf(current)) }) { Icon(Icons.Filled.Share, "Partager") }
                     IconButton(onClick = { FileOpener.openExternal(context, current, forceChooser = true) }) {
                         Icon(Icons.Filled.OpenInNew, "Ouvrir avec")
+                    }
+                    if (hasGps) {
+                        IconButton(onClick = { confirmGps = true }) { Icon(Icons.Filled.LocationOff, "Effacer la position") }
                     }
                     IconButton(onClick = { info = true }) { Icon(Icons.Filled.Info, "Propriétés") }
                     IconButton(onClick = {
@@ -191,6 +204,28 @@ private fun ImagePager(
             )
         }
         if (info) PropertiesDialog(listOf(current), onDismiss = { info = false })
+        if (confirmGps) {
+            val scope = rememberCoroutineScope()
+            ConfirmDialog(
+                title = "Effacer la position ?",
+                text = "Le lieu de prise de vue (GPS) sera retiré de « ${current.name} ». La photo elle-même n'est pas modifiée.",
+                confirmLabel = "Effacer",
+                destructive = false,
+                onDismiss = { confirmGps = false },
+                onConfirm = {
+                    confirmGps = false
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { com.scalari.fichiers.data.PhotoPrivacy.stripLocation(current) }
+                        android.widget.Toast.makeText(
+                            context,
+                            if (ok) "Position effacée" else "Impossible d'effacer la position de ce fichier",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        gpsVersion++
+                    }
+                },
+            )
+        }
     }
 }
 

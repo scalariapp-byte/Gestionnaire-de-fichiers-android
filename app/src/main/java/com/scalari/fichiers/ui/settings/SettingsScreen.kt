@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -141,6 +142,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { trashDialog = true }
                 SwitchItem(Icons.Outlined.CheckCircle, "Demander confirmation", "Avant chaque suppression", settings.confirmDelete) {
                     scope.launch { repo.setConfirmDelete(it) }
+                }
+            }
+
+            Group("Confidentialité") {
+                SwitchItem(Icons.Outlined.LocationOff, "Partager les photos sans position", "Retire le lieu de prise de vue (GPS) des photos envoyées ; l'original reste intact", settings.shareWithoutLocation, first = true) {
+                    scope.launch { repo.setShareWithoutLocation(it) }
                 }
             }
 

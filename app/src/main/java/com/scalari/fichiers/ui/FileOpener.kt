@@ -35,7 +35,9 @@ object FileOpener {
     }
 
     fun share(context: Context, files: List<File>) {
-        val shareable = files.filter { it.isFile }
+        val wanted = files.filter { it.isFile }
+        val stripGps = com.scalari.fichiers.FileManagerApp.instance.settingsState.value.shareWithoutLocation
+        val shareable = if (stripGps) com.scalari.fichiers.data.PhotoPrivacy.forSharing(context, wanted) else wanted
         if (shareable.isEmpty()) return
         val uris = shareable.mapNotNull { runCatching { uriFor(context, it) }.getOrNull() }
         if (uris.isEmpty()) return

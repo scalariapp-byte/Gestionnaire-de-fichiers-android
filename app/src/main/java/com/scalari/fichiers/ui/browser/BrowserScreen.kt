@@ -148,6 +148,18 @@ import com.scalari.fichiers.ui.components.PropertiesDialog
 import com.scalari.fichiers.ui.components.SortDialog
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 
 private sealed interface BrowserDialog {
     data object NewFolder : BrowserDialog
@@ -159,6 +171,46 @@ private sealed interface BrowserDialog {
     data class Compress(val files: List<File>) : BrowserDialog
     data class Archive(val item: FileItem) : BrowserDialog
     data class Vault(val files: List<File>) : BrowserDialog
+    data class Drop(val files: List<File>, val target: File) : BrowserDialog
+}
+
+/**
+ * Glisser-déposer : appui long sur un élément sélectionné, puis glisser jusqu'à un dossier.
+ * Les positions des lignes affichées sont relevées à chaque mise en page (coordonnées de la fenêtre).
+ */
+private class DragController {
+    val bounds = HashMap<String, Rect>()
+    var pos by mutableStateOf<Offset?>(null)
+    var listBounds = Rect.Zero
+
+    fun target(p: Offset, dirs: Set<String>, selected: Set<String>): String? =
+        bounds.entries.firstOrNull { (path, r) ->
+            path in dirs && r.contains(p) && path !in selected &&
+                // Pas de dossier déposé dans lui-même ou dans un de ses sous-dossiers.
+                selected.none { path.startsWith("$it/") }
+        }?.key
+}
+
+@Composable
+private fun Modifier.dragEntry(item: FileItem, selected: Boolean, dnd: DragController, onDrop: (Offset) -> Unit): Modifier {
+    DisposableEffect(item.path) { onDispose { dnd.bounds.remove(item.path) } }
+    val currentDrop by rememberUpdatedState(onDrop)
+    val positioned = onGloballyPositioned { dnd.bounds[item.path] = it.boundsInRoot() }
+    if (!selected) return positioned
+    return positioned.pointerInput(item.path) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { off -> dnd.pos = (dnd.bounds[item.path]?.topLeft ?: Offset.Zero) + off },
+            onDrag = { change, amount ->
+                change.consume()
+                dnd.pos = dnd.pos?.plus(amount)
+            },
+            onDragEnd = {
+                dnd.pos?.let { currentDrop(it) }
+                dnd.pos = null
+            },
+            onDragCancel = { dnd.pos = null },
+        )
+    }
 }
 
 @Suppress("DEPRECATION")
@@ -180,6 +232,7 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.load() }
 
     var dialog by remember { mutableStateOf<BrowserDialog?>(null) }
+    val dnd = remember { DragController() }
 
     // Position de défilement mémorisée par dossier (restaurée en remontant).
     val positions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
@@ -240,6 +293,33 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
 
     fun onItemClick(item: FileItem) = if (state.selectionMode) vm.toggleSelection(item) else open(item)
     fun onItemLongClick(item: FileItem) = vm.toggleSelection(item)
+    // Un élément déjà sélectionné : l'appui long sert à le faire glisser.
+    fun longClickFor(item: FileItem): (() -> Unit)? =
+        if (state.selectionMode && item.path in state.selected) null else ({ onItemLongClick(item) })
+    val dirPaths = state.visibleItems.asSequence().filter { it.isDirectory }.map { it.path }.toSet()
+    val hoverTarget = dnd.pos?.let { dnd.target(it, dirPaths, state.selected) }
+    fun drop(p: Offset) {
+        val target = dnd.target(p, dirPaths, state.selected) ?: return
+        val files = vm.selectedFiles()
+        if (files.isNotEmpty()) dialog = BrowserDialog.Drop(files, File(target))
+    }
+    // Défilement automatique quand on glisse près du haut ou du bas de la liste.
+    LaunchedEffect(dnd.pos != null) {
+        while (dnd.pos != null) {
+            val y = dnd.pos?.y ?: break
+            val b = dnd.listBounds
+            val edge = 72f
+            val delta = when {
+                y < b.top + edge -> -18f
+                y > b.bottom - edge -> 18f
+                else -> 0f
+            }
+            if (delta != 0f) {
+                if (settings.gridView) gridState.scrollBy(delta) else listState.scrollBy(delta)
+            }
+            kotlinx.coroutines.delay(16)
+        }
+    }
 
     fun requestDelete(files: List<File>) {
         if (settings.confirmDelete) dialog = BrowserDialog.Delete(files) else vm.delete(files)
@@ -409,8 +489,27 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                 onRefresh = { vm.load(userRefresh = true) },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .onGloballyPositioned { dnd.listBounds = it.boundsInRoot() },
             ) {
+                dnd.pos?.let { p ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .offset { IntOffset((p.x - dnd.listBounds.left + 24).toInt(), (p.y - dnd.listBounds.top - 56).toInt()) },
+                    ) {
+                        Text(
+                            hoverTarget?.let { "Déposer dans « ${File(it).name} »" }
+                                ?: "${state.selected.size} élément${if (state.selected.size > 1) "s" else ""} · glissez sur un dossier",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 val visible = state.visibleItems
                 val showParentInSubtitle = state.searchResults != null
                 when {
@@ -441,11 +540,11 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     ) {
                         items(visible, key = { it.path }, contentType = { if (it.isDirectory) 0 else 1 }) { item ->
                             FileGridItem(
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem().dragEntry(item, item.path in state.selected, dnd, ::drop),
                                 item = item,
-                                selected = item.path in state.selected,
+                                selected = item.path in state.selected || item.path == hoverTarget,
                                 onClick = { onItemClick(item) },
-                                onLongClick = { onItemLongClick(item) },
+                                onLongClick = longClickFor(item),
                             )
                         }
                     }
@@ -457,11 +556,11 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     ) {
                         @Composable
                         fun LazyItemScope.FileEntry(item: FileItem) = FileRow(
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().dragEntry(item, item.path in state.selected, dnd, ::drop),
                             item = item,
-                            selected = item.path in state.selected,
+                            selected = item.path in state.selected || item.path == hoverTarget,
                             onClick = { onItemClick(item) },
-                            onLongClick = { onItemLongClick(item) },
+                            onLongClick = longClickFor(item),
                             supporting = if (showParentInSubtitle) {
                                 item.file.parentFile?.toRelativeString(state.currentDir)?.ifEmpty { "." } ?: ""
                             } else {
@@ -544,6 +643,32 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
         }
 
         is BrowserDialog.Properties -> PropertiesDialog(d.files, onDismiss = { dialog = null })
+
+        is BrowserDialog.Drop -> {
+            val label = d.files.singleOrNull()?.name?.let { "« $it »" } ?: "${d.files.size} éléments"
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("Dans « ${d.target.name} »") },
+                text = { Text("Déplacer ou copier $label dans ce dossier ?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        dialog = null
+                        vm.clearSelection()
+                        OperationManager.paste(d.files, d.target, move = true)
+                    }) { Text("Déplacer") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { dialog = null }) { Text("Annuler") }
+                        TextButton(onClick = {
+                            dialog = null
+                            vm.clearSelection()
+                            OperationManager.paste(d.files, d.target, move = false)
+                        }) { Text("Copier") }
+                    }
+                },
+            )
+        }
 
         is BrowserDialog.Compress -> NameInputDialog(
             title = "Compresser en ZIP",

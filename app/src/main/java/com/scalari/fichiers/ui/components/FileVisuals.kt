@@ -106,6 +106,10 @@ fun FileThumbnail(item: FileItem, modifier: Modifier = Modifier, iconSize: Int =
                     .data(item.file)
                     .size(256)
                     .memoryCacheKey("${item.path}:${item.lastModified}")
+                    .apply {
+                        // Vignettes fixes : pas d'animation (GIF) dans les listes, économise la batterie.
+                        if (item.type == FileType.IMAGE) decoderFactory(coil.decode.BitmapFactoryDecoder.Factory())
+                    }
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -133,7 +137,7 @@ fun FileRow(
     item: FileItem,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     supporting: String = item.subtitle(),
 ) {
@@ -205,7 +209,7 @@ fun FileGridItem(
     item: FileItem,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val bg by animateColorAsState(

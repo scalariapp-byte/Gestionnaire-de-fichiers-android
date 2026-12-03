@@ -12,7 +12,9 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert 
 - **Recherche** récursive par nom, résultats au fil de l'eau ; option « Nom et contenu » : cherche aussi le texte dans les documents (texte, Word, Excel, PowerPoint, OpenDocument, EPUB, RTF, formats 97-2003, PDF sur Android 15+), sans tenir compte des majuscules ni des accents.
 - **Catégories** (via MediaStore) : images, vidéos, audio, documents, archives, APK, gros fichiers (> 50 Mo), récents (30 jours).
 - **Accueil** : espace utilisé par volume, raccourcis (Téléchargements, DCIM…), favoris, fichiers récents.
-- **Visionneuse d'images** intégrée : balayage entre les images du dossier, zoom au pincement et double-tap.
+- **Visionneuse d'images** intégrée : balayage entre les images du dossier, zoom au pincement et double-tap ; GIF et WebP animés, HEIC (Android 9+) ; effacement de la position GPS d'une photo.
+- **Glisser-déposer** : sélectionnez des éléments, appui long sur l'un d'eux puis glissez-le sur un dossier (déplacer ou copier). La liste défile seule près des bords.
+- **Confidentialité** : les photos partagées perdent leur position GPS (copie temporaire, l'original reste intact ; désactivable dans les paramètres).
 - **Visionneuse de documents** intégrée, hors ligne : PDF (pages rendues par le système, zoom au pincement et double-tap), Word (.docx, .doc), Excel (.xlsx, .xls), PowerPoint (.pptx, .ppt), OpenDocument (.odt, .ods, .odp), RTF et livres EPUB (chapitres, sommaire). Recherche dans le texte. Les documents du coffre s'ouvrent aussi sans passer par une application tierce.
 - **Éditeur de texte** intégré (txt, md, json, code…) avec enregistrement atomique.
 - **Partage**, **ouvrir avec…**, installation d'APK, **propriétés** (taille récursive, nombre de fichiers, droits).

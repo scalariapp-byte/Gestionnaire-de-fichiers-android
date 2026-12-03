@@ -53,6 +53,8 @@ data class AppSettings(
     val vaultScreenshots: Boolean = false,
     val vaultLockDelay: VaultLockDelay = VaultLockDelay.IMMEDIATE,
     val trashRetention: TrashRetention = TrashRetention.D30,
+    /** Retire la position GPS des photos au moment de les partager (copie, l'original reste intact). */
+    val shareWithoutLocation: Boolean = true,
     /** Chemin absolu du dossier → tri et affichage mémorisés. */
     val folderViews: Map<String, FolderView> = emptyMap(),
 ) {
@@ -78,6 +80,7 @@ class SettingsRepository(private val context: Context) {
         val VAULT_LOCK_DELAY = stringPreferencesKey("vault_lock_delay")
         val TRASH_RETENTION = stringPreferencesKey("trash_retention")
         val FOLDER_VIEWS = stringSetPreferencesKey("folder_views")
+        val SHARE_NO_LOCATION = booleanPreferencesKey("share_no_location")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data
@@ -97,6 +100,7 @@ class SettingsRepository(private val context: Context) {
                 vaultScreenshots = p[Keys.VAULT_SCREENSHOTS] ?: false,
                 vaultLockDelay = p[Keys.VAULT_LOCK_DELAY]?.let { runCatching { VaultLockDelay.valueOf(it) }.getOrNull() } ?: VaultLockDelay.IMMEDIATE,
                 trashRetention = p[Keys.TRASH_RETENTION]?.let { runCatching { TrashRetention.valueOf(it) }.getOrNull() } ?: TrashRetention.D30,
+                shareWithoutLocation = p[Keys.SHARE_NO_LOCATION] ?: true,
                 folderViews = p[Keys.FOLDER_VIEWS].orEmpty().mapNotNull(::decodeFolderView).toMap(),
             )
         }
@@ -116,6 +120,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUseTrash(value: Boolean) { context.dataStore.edit { it[Keys.USE_TRASH] = value } }
     suspend fun setVaultScreenshots(value: Boolean) { context.dataStore.edit { it[Keys.VAULT_SCREENSHOTS] = value } }
     suspend fun setVaultLockDelay(value: VaultLockDelay) { context.dataStore.edit { it[Keys.VAULT_LOCK_DELAY] = value.name } }
+    suspend fun setShareWithoutLocation(value: Boolean) { context.dataStore.edit { it[Keys.SHARE_NO_LOCATION] = value } }
     suspend fun setTrashRetention(value: TrashRetention) { context.dataStore.edit { it[Keys.TRASH_RETENTION] = value.name } }
 
     /** Mémorise (ou oublie si [view] est null) le tri et l'affichage propres à [path]. */

@@ -13,8 +13,8 @@ android {
         applicationId = "com.scalari.fichiers"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.22.0"
+        versionCode = 30
+        versionName = "1.23.0"
 
     }
 
@@ -110,6 +110,8 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
+    implementation("io.coil-kt:coil-gif:2.7.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     // Lecteur audio/vidéo intégré (ExoPlayer) + session pour l'arrière-plan et la notification.
     val media3 = "1.5.0"
