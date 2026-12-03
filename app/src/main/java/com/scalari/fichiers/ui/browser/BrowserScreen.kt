@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalContentColor
 import com.scalari.fichiers.data.StorageRoot
 import com.scalari.fichiers.data.formatSize
@@ -381,6 +382,26 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     onSelectVolume = { savePosition(); vm.switchVolume(it) },
                 )
             }
+            if (state.searchActive) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = !state.searchInContent,
+                        onClick = { vm.setSearchInContent(false) },
+                        label = { Text("Nom") },
+                    )
+                    FilterChip(
+                        selected = state.searchInContent,
+                        onClick = { vm.setSearchInContent(true) },
+                        label = { Text("Nom et contenu") },
+                        leadingIcon = if (state.searchInContent) {
+                            { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }
+                        } else null,
+                    )
+                }
+            }
             if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             PullToRefreshBox(
@@ -399,7 +420,11 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
 
                     visible.isEmpty() -> EmptyState(
                         when {
-                            state.searchActive && state.searchQuery.isBlank() -> "Tapez un nom pour rechercher dans ce dossier et ses sous-dossiers"
+                            state.searchActive && state.searchQuery.isBlank() -> if (state.searchInContent) {
+                                "Tapez un mot ou une phrase : recherche dans les noms, puis dans le texte des documents (Word, Excel, PowerPoint, PDF, texte…)"
+                            } else {
+                                "Tapez un nom pour rechercher dans ce dossier et ses sous-dossiers"
+                            }
                             state.searchActive && state.searching -> "Recherche…"
                             state.searchActive -> "Aucun résultat"
                             state.error != null -> state.error!!

@@ -151,6 +151,26 @@ class DocumentConverterTest {
         assertFalse(com.scalari.fichiers.data.docs.ImageInspector.isBlankPixels(text, w, h))
     }
 
+    @Test
+    fun recherche_dans_le_contenu_docx_texte_et_accents() {
+        val cs = com.scalari.fichiers.data.docs.ContentSearch
+        val docx = zip(
+            "lettre.docx",
+            mapOf(
+                "word/document.xml" to """<?xml version="1.0"?><w:document xmlns:w="$w"><w:body>
+                    <w:p><w:r><w:t>Déclaration d'acci</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>dent</w:t></w:r></w:p>
+                    <w:p><w:r><w:t>du travail</w:t></w:r></w:p></w:body></w:document>""",
+            ),
+        )
+        assertTrue(cs.contains(docx, cs.normalize("declaration d'ACCIDENT")))
+        // Deux paragraphes : séparés par un espace, pas collés.
+        assertTrue(cs.contains(docx, cs.normalize("accident du travail")))
+        assertFalse(cs.contains(docx, cs.normalize("accidentdu")))
+        val txt = tmp.newFile("notes.txt").apply { writeText("Rendez-vous au Café   de la Gare") }
+        assertTrue(cs.contains(txt, cs.normalize("cafe de la gare")))
+        assertFalse(cs.contains(txt, cs.normalize("mairie")))
+    }
+
     @Test(expected = DocumentException::class)
     fun fichier_endommage_signale() {
         val f = tmp.newFile("casse.docx")

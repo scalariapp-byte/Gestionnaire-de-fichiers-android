@@ -1,6 +1,6 @@
 # Gestionnaire de fichiers — Android
 
-Application Android native (Kotlin, Jetpack Compose, Material 3). Aucune permission Internet : rien ne quitte l'appareil.
+Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert uniquement aux mises à jour (GitHub) ; vos fichiers ne quittent pas l'appareil.
 
 ## Fonctions
 
@@ -9,7 +9,7 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Aucune permiss
 - **Opérations** : multi-sélection, copier / couper / coller (avec progression en octets et annulation), renommer, supprimer, créer dossier / fichier, gestion des doublons (« nom (1).ext »).
 - **Corbeille** : suppression réversible, restauration à l'emplacement d'origine, vidage.
 - **Archives** : compression ZIP, extraction ZIP (protection zip-slip, noms non UTF-8).
-- **Recherche** récursive par nom, résultats au fil de l'eau.
+- **Recherche** récursive par nom, résultats au fil de l'eau ; option « Nom et contenu » : cherche aussi le texte dans les documents (texte, Word, Excel, PowerPoint, OpenDocument, EPUB, RTF, formats 97-2003, PDF sur Android 15+), sans tenir compte des majuscules ni des accents.
 - **Catégories** (via MediaStore) : images, vidéos, audio, documents, archives, APK, gros fichiers (> 50 Mo), récents (30 jours).
 - **Accueil** : espace utilisé par volume, raccourcis (Téléchargements, DCIM…), favoris, fichiers récents.
 - **Visionneuse d'images** intégrée : balayage entre les images du dossier, zoom au pincement et double-tap.
@@ -39,6 +39,7 @@ Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui pub
 
 - Visionneuse de documents : aperçu fidèle au contenu, pas à la mise en page. Word/OpenDocument conservent titres, styles de texte, listes, tableaux et images ; PowerPoint affiche textes et images diapositive par diapositive ; les formats 97-2003 (.doc, .xls, .ppt) n'affichent que le texte et les valeurs. Formules : valeur enregistrée dans le fichier, sans recalcul. Fichiers protégés par mot de passe non pris en charge (« Ouvrir avec… » reste disponible).
 
-- Pas de RAR/7z (ZIP uniquement), pas de FTP/SMB/cloud, pas d'accès root.
+- Pas de FTP/SMB, pas d'accès root. Google Drive passe par l'appli Drive du téléphone.
+- Recherche dans le contenu des PDF : Android 15 ou plus récent (API système d'extraction du texte).
 - `Android/data` et `Android/obb` restent inaccessibles sur Android 11+ (restriction système).
 - L'APK release est signé avec la clé de debug : à remplacer avant toute publication.

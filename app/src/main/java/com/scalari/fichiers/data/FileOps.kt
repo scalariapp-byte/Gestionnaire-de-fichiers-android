@@ -1,5 +1,6 @@
 package com.scalari.fichiers.data
 
+import com.scalari.fichiers.data.docs.ContentSearch
 import com.scalari.fichiers.data.vault.VaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,6 +15,7 @@ import java.util.Locale
 object FileOps {
 
     private const val MAX_SEARCH_RESULTS = 2000
+    private const val MAX_CONTENT_CANDIDATES = 20_000
 
     /**
      * Liste un dossier. Sans [countChildren], le nombre d'éléments des sous-dossiers n'est pas
@@ -48,14 +50,18 @@ object FileOps {
         }
     }
 
-    /** Recherche récursive par nom ; émet la liste cumulée au fil de l'eau. */
-    fun search(root: File, query: String, showHidden: Boolean): Flow<List<FileItem>> = flow {
+    /**
+     * Recherche récursive par nom ; émet la liste cumulée au fil de l'eau.
+     * Avec [inContent], cherche ensuite le texte à l'intérieur des documents (après les noms, plus lent).
+     */
+    fun search(root: File, query: String, showHidden: Boolean, inContent: Boolean = false): Flow<List<FileItem>> = flow {
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) {
             emit(emptyList())
             return@flow
         }
         val results = ArrayList<FileItem>()
+        val candidates = ArrayList<File>()
         var lastEmit = 0L
         val walker = root.walkTopDown().onEnter { it == root || ((showHidden || !it.name.startsWith(".")) && it.name != VaultManager.DIR_NAME) }
         for (f in walker) {
@@ -71,9 +77,23 @@ object FileOps {
                     emit(results.toList())
                     lastEmit = now
                 }
+            } else if (inContent && candidates.size < MAX_CONTENT_CANDIDATES && f.isFile && ContentSearch.supports(f)) {
+                candidates += f
             }
         }
         emit(results.toList())
+        if (inContent) {
+            val nq = ContentSearch.normalize(query)
+            // Plus récents d'abord : ce sont souvent ceux qu'on cherche.
+            for (f in candidates.sortedByDescending { it.lastModified() }) {
+                currentCoroutineContext().ensureActive()
+                if (results.size >= MAX_SEARCH_RESULTS) break
+                if (ContentSearch.contains(f, nq)) {
+                    results += f.toFileItem()
+                    emit(results.toList())
+                }
+            }
+        }
     }.flowOn(Dispatchers.IO)
 
     /** Retourne un message d'erreur, ou null si le nom est valide. */

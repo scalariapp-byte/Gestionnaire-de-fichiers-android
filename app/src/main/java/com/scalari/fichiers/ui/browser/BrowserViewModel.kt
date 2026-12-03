@@ -39,6 +39,8 @@ data class BrowserUiState(
     val searchQuery: String = "",
     val searchResults: List<FileItem>? = null,
     val searching: Boolean = false,
+    /** Cherche aussi le texte à l'intérieur des documents. */
+    val searchInContent: Boolean = false,
     /** Vrai s'il y a un dossier précédent dans l'historique (le bouton Retour y revient). */
     val canGoBack: Boolean = false,
     /** Stockages disponibles (interne, carte SD, clé USB) pour changer de volume. */
@@ -172,6 +174,11 @@ class BrowserViewModel(app: Application, startPath: String?, openSearch: Boolean
         }
     }
 
+    fun setSearchInContent(on: Boolean) {
+        _state.update { it.copy(searchInContent = on) }
+        startSearch(_state.value.searchQuery, 0)
+    }
+
     fun onSearchQuery(query: String) {
         _state.update { it.copy(searchQuery = query) }
         startSearch(query, 300)
@@ -186,7 +193,7 @@ class BrowserViewModel(app: Application, startPath: String?, openSearch: Boolean
         searchJob = viewModelScope.launch {
             delay(debounce)
             _state.update { it.copy(searching = true) }
-            FileOps.search(_state.value.currentDir, query, settings.value.showHidden).collect { results ->
+            FileOps.search(_state.value.currentDir, query, settings.value.showHidden, _state.value.searchInContent).collect { results ->
                 _state.update { it.copy(searchResults = results) }
             }
             _state.update { it.copy(searching = false) }
