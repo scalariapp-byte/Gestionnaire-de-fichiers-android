@@ -239,7 +239,7 @@ object PdfEditor {
                         v is FormField.TextValue && f is PDTextField -> f.value = v.value
                         v is FormField.Check && f is PDCheckBox -> if (v.checked) f.check() else f.unCheck()
                         v is FormField.Choice && f is PDRadioButton -> if (v.value.isNotEmpty()) f.value = v.value
-                        v is FormField.Choice && f is PDChoice -> if (v.value.isNotEmpty()) f.value = v.value
+                        v is FormField.Choice && f is PDChoice -> if (v.value.isNotEmpty()) f.setValue(v.value)
                     }
                 }
             }
