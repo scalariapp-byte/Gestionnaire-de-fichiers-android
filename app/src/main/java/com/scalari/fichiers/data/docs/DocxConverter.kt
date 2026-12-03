@@ -98,7 +98,13 @@ object DocxConverter {
 
     // ---- Numérotation : numId + niveau → liste à puces ou numérotée ----
 
-    private class Numbering(val numToAbstract: Map<String, String>, val formats: Map<String, Map<Int, String>>) {
+    private class Numbering(
+        val numToAbstract: Map<String, String>,
+        val formats: Map<String, Map<Int, String>>,
+        val starts: Map<String, Map<Int, Int>> = emptyMap(),
+    ) {
+        fun start(numId: String, ilvl: Int): Int = starts[numToAbstract[numId]]?.get(ilvl) ?: 1
+
         fun ordered(numId: String, ilvl: Int): Boolean {
             val fmt = formats[numToAbstract[numId]]?.get(ilvl) ?: return false
             return fmt != "bullet" && fmt != "none"
@@ -108,6 +114,7 @@ object DocxConverter {
     private fun readNumbering(zip: ZipSource, path: String): Numbering {
         val numToAbstract = HashMap<String, String>()
         val formats = HashMap<String, HashMap<Int, String>>()
+        val starts = HashMap<String, HashMap<Int, Int>>()
         zip.open(path)?.use { input ->
             val p = newXmlParser(input)
             var abstractId: String? = null
@@ -118,6 +125,7 @@ object DocxConverter {
                     when (tag) {
                         "abstractNum" -> abstractId = p.attr("abstractNumId")
                         "lvl" -> lvl = p.attr("ilvl")?.toIntOrNull() ?: 0
+                        "start" -> abstractId?.let { a -> p.attr("val")?.toIntOrNull()?.let { starts.getOrPut(a) { HashMap() }[lvl] = it } }
                         "numFmt" -> abstractId?.let { a -> p.attr("val")?.let { formats.getOrPut(a) { HashMap() }[lvl] = it } }
                         "num" -> numId = p.attr("numId")
                         "abstractNumId" -> {
@@ -134,7 +142,7 @@ object DocxConverter {
                 },
             )
         }
-        return Numbering(numToAbstract, formats)
+        return Numbering(numToAbstract, formats, starts)
     }
 
     // ---- Corps du document ----
@@ -148,6 +156,10 @@ object DocxConverter {
         var numId: String? = null
         var ilvl: Int? = null
         var numSet = false
+        /** Images flottantes ancrées dans ce paragraphe : affichées après son texte. */
+        val floats = StringBuilder()
+        /** Images flottantes placées au-dessus du paragraphe (décalage vertical négatif). */
+        val floatsBefore = StringBuilder()
     }
 
     private class Run {
@@ -181,6 +193,10 @@ object DocxConverter {
         private val names = ArrayDeque<String>()
         private var inText = false
         private var extentWidthPx: Int? = null
+        /** Numéro courant par liste (numId) et niveau : la numérotation continue même entre deux listes. */
+        private val counters = HashMap<String, IntArray>()
+        private var inAnchor = false
+        private var anchorAbove = false
         private var anchorBehind = false
         private var anchorNoWrap = false
         private var truncated = false
@@ -237,7 +253,11 @@ object DocxConverter {
                         if (href != null) "<a href=\"${escapeHtml(href)}\">" else "<a>"
                     )
                 }
-                "anchor" -> { anchorBehind = p.attr("behindDoc").let { it == "1" || it == "true" }; anchorNoWrap = false }
+                "posOffset" -> if (parent() == "positionV" && inAnchor) {
+                    anchorAbove = (p.nextText().trim().toLongOrNull() ?: 0L) < 0
+                    names.removeLast() // nextText() a consommé la balise fermante
+                }
+                "anchor" -> { inAnchor = true; anchorAbove = false; anchorBehind = p.attr("behindDoc").let { it == "1" || it == "true" }; anchorNoWrap = false }
                 "wrapNone" -> anchorNoWrap = true
                 "extent" -> p.attr("cx")?.toLongOrNull()?.let { extentWidthPx = (it / 9525).toInt() }
                 "blip" -> p.attrNs("relationships", "embed")?.let { image(it) }
@@ -287,16 +307,19 @@ object DocxConverter {
                 return
             }
             val w = extentWidthPx?.takeIf { it in 8..4000 }
-            out().append("<img src=\"").append(escapeHtml(rel.target)).append('"')
-            if (w != null) out().append(" style=\"width:${w}px\"")
-            out().append(" alt=\"\">")
+            // Image flottante : Word la pose à côté ou sous le paragraphe d'ancrage, pas au milieu du texte.
+            val para = paras.lastOrNull()
+            val target = if (inAnchor && para != null) (if (anchorAbove) para.floatsBefore else para.floats) else out()
+            target.append("<img src=\"").append(escapeHtml(rel.target)).append('"')
+            if (w != null) target.append(" style=\"width:${w}px\"")
+            target.append(" alt=\"\">")
             extentWidthPx = null
         }
 
         private fun end(tag: String) {
             names.removeLastOrNull()
             when (tag) {
-                "anchor" -> { anchorBehind = false; anchorNoWrap = false }
+                "anchor" -> { inAnchor = false; anchorBehind = false; anchorNoWrap = false }
                 "t" -> inText = false
                 "r" -> {
                     val run = runs.removeLastOrNull() ?: return
@@ -363,26 +386,47 @@ object DocxConverter {
             val styleAttr = align?.let { " style=\"text-align:$it\"" } ?: ""
             val fromStyle = para.style?.let { styleNumbering[it] }
             val numId = if (para.numSet) para.numId else fromStyle?.first
+            val floats = if (para.floats.isEmpty()) "" else "<div class=\"p\">${para.floats}</div>"
+            if (para.floatsBefore.isNotEmpty()) {
+                container.closeLists()
+                container.buf.append("<div class=\"p\">").append(para.floatsBefore).append("</div>")
+            }
             if (numId != null && heading == null) {
-                container.listItem(numId, para.ilvl ?: fromStyle?.second ?: 0, para.buf, styleAttr)
+                val ilvl = (para.ilvl ?: fromStyle?.second ?: 0).coerceIn(0, 8)
+                val levels = counters.getOrPut(numId) { IntArray(9) }
+                levels[ilvl] = if (levels[ilvl] == 0) numbering.start(numId, ilvl) else levels[ilvl] + 1
+                for (k in ilvl + 1 until 9) levels[k] = 0
+                container.listItem(numId, ilvl, StringBuilder(para.buf).append(floats), styleAttr, levels[ilvl])
                 return
             }
             container.closeLists()
+            val empty = floats.isEmpty() && para.buf.replace(BLANK_CONTENT, "").isEmpty()
+            if (empty) {
+                // Suites de paragraphes vides : dans Word, elles réservent la place d'images flottantes
+                // ou de cadres ; en lecture continue, une seule ligne vide suffit.
+                if (container.buf.length == container.lastEmptyEnd) return
+                container.buf.append("<div class=\"p\"></div>")
+                container.lastEmptyEnd = container.buf.length
+                return
+            }
             if (heading != null) {
                 container.buf.append("<h$heading$styleAttr>").append(para.buf).append("</h$heading>")
             } else {
                 container.buf.append("<div class=\"p\"$styleAttr>").append(para.buf).append("</div>")
             }
+            container.buf.append(floats)
         }
     }
 
     /** Zone recevant des paragraphes (corps, cellule, zone de texte), avec sa pile de listes ouvertes. */
     private class Container(private val ordered: Numbering) {
         val buf = StringBuilder()
+        /** Longueur de [buf] juste après le dernier paragraphe vide émis (-1 : aucun). */
+        var lastEmptyEnd = -1
         private val lists = ArrayDeque<String>() // "ul" ou "ol"
         private var itemOpen = false
 
-        fun listItem(numId: String, ilvl: Int, content: CharSequence, styleAttr: String) {
+        fun listItem(numId: String, ilvl: Int, content: CharSequence, styleAttr: String, number: Int) {
             val depth = ilvl.coerceIn(0, 8) + 1
             val tag = if (ordered.ordered(numId, ilvl)) "ol" else "ul"
             while (lists.size > depth) popList()
@@ -397,7 +441,9 @@ object DocxConverter {
             } else {
                 closeItem()
             }
-            buf.append("<li$styleAttr>").append(content)
+            buf.append("<li")
+            if (tag == "ol") buf.append(" value=\"").append(number).append('"')
+            buf.append(styleAttr).append('>').append(content)
             itemOpen = true
         }
 
@@ -417,6 +463,9 @@ object DocxConverter {
             itemOpen = false
         }
     }
+
+    /** Balises sans contenu visible (hors images et sauts de page), espaces et tabulations. */
+    private val BLANK_CONTENT = Regex("<(?!img|hr)[^>]*>|&emsp;|&nbsp;|\\s")
 
     private fun highlightColor(name: String): String = when (name) {
         "yellow" -> "#fff59d"
