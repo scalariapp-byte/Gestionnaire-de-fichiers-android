@@ -3,6 +3,7 @@
 package com.scalari.fichiers.ui.home
 
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import android.os.Environment
@@ -276,7 +277,7 @@ fun HomeContent(
         }
 
         val primary = roots.firstOrNull { it.isPrimary } ?: roots.firstOrNull()
-        if (primary != null) StorageCompact(primary, others = roots - primary, onOpen = actions.onOpenPath, onAnalyze = actions.onAnalyze, onAnalyzeRoot = actions.onAnalyzeRoot)
+        if (primary != null) StorageCompact(primary, others = roots - primary, onOpen = actions.onOpenPath, onAnalyze = actions.onAnalyze, onAnalyzeRoot = actions.onAnalyzeRoot, onMovePhotos = actions.onMovePhotos)
 
         SectionTitle("Catégories")
         Column(Modifier.padding(horizontal = 12.dp)) {
@@ -305,58 +306,30 @@ fun HomeContent(
                 }
             }
         }
-        roots.firstOrNull { it.isRemovable }?.let { sd ->
-            var ask by remember { mutableStateOf(false) }
-            androidx.compose.material3.TextButton(onClick = { ask = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                Text("Photos : stockage interne ⇄ carte SD")
-            }
-            if (ask) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { ask = false },
-                    title = { Text("Déplacer les photos") },
-                    text = { Text("Photos et vidéos de l'appareil photo (DCIM/Camera). Elles sont déplacées, pas copiées.") },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; actions.onMovePhotos(true, sd) }) { Text("Vers la carte SD") } },
-                    dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false; actions.onMovePhotos(false, sd) }) { Text("Vers l'interne") } },
+        SectionTitle("Cloud")
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                androidx.compose.material3.AssistChip(
+                    onClick = actions.onDriveImport,
+                    label = { Text("Importer") },
+                    leadingIcon = { Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp)) },
                 )
             }
-        }
-
-        SectionTitle("Google Drive")
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ShortcutTile(
-                Shortcut("Importer", Icons.Filled.CloudDownload, "", Color(0xFF1A73E8)),
-                count = null, subtitle = "Depuis Drive",
-                modifier = Modifier.weight(1f), onClick = actions.onDriveImport, onLongClick = null,
-            )
-            ShortcutTile(
-                Shortcut("Ouvrir Drive", Icons.Filled.Cloud, "", Color(0xFF0F9D58)),
-                count = null, subtitle = "Appli Google Drive",
-                modifier = Modifier.weight(1f), onClick = actions.onOpenDrive, onLongClick = null,
-            )
-        }
-        if (actions.otherClouds.isNotEmpty()) {
-            Row(
-                Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Aussi :",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp),
+            item {
+                androidx.compose.material3.AssistChip(
+                    onClick = actions.onOpenDrive,
+                    label = { Text("Google Drive") },
+                    leadingIcon = { Icon(Icons.Filled.Cloud, null, Modifier.size(18.dp)) },
                 )
-                for (app in actions.otherClouds) {
-                    androidx.compose.material3.TextButton(onClick = { actions.onOpenCloud(app.pkg) }) { Text(app.name) }
-                }
+            }
+            items(actions.otherClouds.size) { i ->
+                val app = actions.otherClouds[i]
+                androidx.compose.material3.AssistChip(onClick = { actions.onOpenCloud(app.pkg) }, label = { Text(app.name) })
             }
         }
-        Text(
-            if (actions.otherClouds.isEmpty()) "Les fichiers importés arrivent dans Téléchargements. Pour envoyer : dans l'explorateur, sélectionnez des fichiers → Plus → Envoyer vers Google Drive."
-            else "Importer : choisissez Drive, ${actions.otherClouds.joinToString(" ou ") { it.name }} dans le sélecteur ; les fichiers arrivent dans Téléchargements. Envoyer : sélectionnez des fichiers → Plus → Envoyer vers….",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
     }
 }
 
@@ -389,6 +362,7 @@ private fun StorageCompact(
     onOpen: (String) -> Unit,
     onAnalyze: () -> Unit,
     onAnalyzeRoot: (String) -> Unit = {},
+    onMovePhotos: (Boolean, StorageRoot) -> Unit = { _, _ -> },
 ) {
     val scheme = MaterialTheme.colorScheme
     val fraction = percent(root)
@@ -464,6 +438,19 @@ private fun StorageCompact(
                             "${formatSize(other.free)} libres sur ${formatSize(other.total)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    if (other.isRemovable) {
+                        var ask by remember { mutableStateOf(false) }
+                        IconButton(onClick = { ask = true }) {
+                            Icon(Icons.Filled.SwapVert, "Déplacer les photos", tint = scheme.onSurfaceVariant)
+                        }
+                        if (ask) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { ask = false },
+                            title = { Text("Déplacer les photos") },
+                            text = { Text("Photos et vidéos de l'appareil photo (DCIM/Camera).") },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; onMovePhotos(true, other) }) { Text("Vers la carte SD") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false; onMovePhotos(false, other) }) { Text("Vers l'interne") } },
                         )
                     }
                     IconButton(onClick = { onAnalyzeRoot(other.path.absolutePath) }) {

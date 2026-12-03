@@ -13,8 +13,8 @@ android {
         applicationId = "com.scalari.fichiers"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.27.0"
+        versionCode = 35
+        versionName = "1.28.0"
 
     }
 

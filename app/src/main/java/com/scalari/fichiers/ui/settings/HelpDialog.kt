@@ -27,11 +27,12 @@ private val HELP = listOf(
     "Archives" to "Touchez un ZIP, 7z ou RAR pour l'extraire ; « Mot de passe… » pour une archive protégée. Plus → Compresser : mot de passe facultatif (AES-256).",
     "Documents" to "PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB s'ouvrent dans l'appli. Menu ⋮ : mode nuit, taille du texte, imprimer / enregistrer en PDF, statistiques.",
     "PDF" to "Icône stylo : annoter, surligner, écrire, signer (2 doigts pour défiler). Menu ⋮ : remplir le formulaire. PDF protégés : mot de passe demandé.",
-    "Partager" to "Sélection → Plus : Bluetooth, e-mail (les gros envois sont compressés), Wi-Fi par QR code, Drive, OneDrive, Dropbox. Les photos partagées perdent leur position GPS.",
+    "Partager" to "Sélection → Plus → Envoyer vers… : Bluetooth, e-mail (les gros envois sont compressés), Wi-Fi par QR code, Drive, OneDrive, Dropbox. Les photos partagées perdent leur position GPS.",
     "Transfert Wi-Fi" to "Les deux appareils sur le même Wi-Fi. L'autre scanne le QR code : il télécharge vos fichiers ou vous en envoie (Téléchargements/Reçus).",
-    "Carte SD et clé USB" to "Accueil → « Photos : interne ⇄ carte SD » déplace l'appareil photo. Menu ⋮ de l'explorateur → Éjecter.",
+    "Carte SD et clé USB" to "Accueil → icône ⇅ sur la ligne de la carte SD : déplace les photos de l'appareil photo. Menu ⋮ de l'explorateur → Éjecter.",
     "APK" to "Avant d'installer un APK, l'appli vérifie sa signature et ses permissions sensibles.",
     "Coffre-fort" to "Fichiers chiffrés, visibles seulement après le code ou l'empreinte.",
+    "Cloud" to "Accueil → Cloud : « Importer » copie des fichiers de Drive (ou autre) dans Téléchargements. Dans un dossier, menu ⋮ → « Importer ici ».",
     "Plantage" to "Si l'appli s'arrête, elle propose au lancement suivant d'envoyer le rapport (avec votre accord).",
 )
 

@@ -85,6 +85,7 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -419,7 +420,7 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                 if (isFav) "Retirer du widget" else "Épingler sur le widget",
                                 if (isFav) Icons.Filled.Star else Icons.Filled.StarBorder,
                             ) { menu = false; vm.toggleFavorite(state.currentDir.absolutePath) }
-                            MenuItem("Importer depuis Google Drive", Icons.Filled.CloudDownload) {
+                            MenuItem("Importer ici (Drive…)", Icons.Filled.CloudDownload) {
                                 menu = false
                                 runCatching { importLauncher.launch(arrayOf("*/*")) }
                                     .onFailure { message("Sélecteur de fichiers indisponible") }
@@ -432,7 +433,6 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                     message("Touchez la clé ou la carte, puis « Éjecter »")
                                 }
                             }
-                            MenuItem("Tout sélectionner", Icons.Filled.SelectAll) { menu = false; vm.selectAll() }
                             MenuItem("Propriétés du dossier", Icons.Filled.Info) {
                                 menu = false; dialog = BrowserDialog.Properties(listOf(state.currentDir))
                             }
@@ -918,7 +918,18 @@ fun SelectionToolbar(
             Box {
                 var menu by remember { mutableStateOf(false) }
                 ToolbarAction(Icons.Filled.MoreVert, "Plus") { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                var send by remember { mutableStateOf(false) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false; send = false }) {
+                    if (send) {
+                        MenuItem("Google Drive", Icons.Filled.CloudUpload) { menu = false; send = false; onDrive() }
+                        for (app in otherClouds) {
+                            MenuItem(app.name, Icons.Filled.CloudUpload) { menu = false; send = false; onCloud(app) }
+                        }
+                        MenuItem("Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; send = false; onWifi() }
+                        MenuItem("Bluetooth", Icons.Filled.Bluetooth) { menu = false; send = false; onBluetooth() }
+                        MenuItem("E-mail", Icons.Filled.Email) { menu = false; send = false; onEmail() }
+                        return@DropdownMenu
+                    }
                     if (single != null) {
                         MenuItem("Renommer", Icons.Filled.Edit) { menu = false; onRename(single) }
                         if (!single.isDirectory) {
@@ -931,15 +942,9 @@ fun SelectionToolbar(
                             ) { menu = false; onToggleFavorite(single) }
                         }
                     }
-                    MenuItem("Envoyer vers Google Drive", Icons.Filled.CloudUpload) { menu = false; onDrive() }
-                    for (app in otherClouds) {
-                        MenuItem("Envoyer vers ${app.name}", Icons.Filled.CloudUpload) { menu = false; onCloud(app) }
-                    }
-                    MenuItem("Envoyer en Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; onWifi() }
-                    MenuItem("Envoyer par Bluetooth", Icons.Filled.Bluetooth) { menu = false; onBluetooth() }
-                    MenuItem("Envoyer par e-mail", Icons.Filled.Email) { menu = false; onEmail() }
-                    MenuItem("Mettre au coffre-fort", Icons.Filled.Lock) { menu = false; onVault() }
+                    MenuItem("Envoyer vers…", Icons.Filled.Send) { send = true }
                     MenuItem("Compresser (ZIP)", Icons.Filled.Archive) { menu = false; onCompress() }
+                    MenuItem("Mettre au coffre-fort", Icons.Filled.Lock) { menu = false; onVault() }
                     MenuItem("Propriétés", Icons.Filled.Info) { menu = false; onProperties() }
                 }
             }
