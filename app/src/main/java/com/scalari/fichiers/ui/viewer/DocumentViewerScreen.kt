@@ -310,6 +310,15 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
         webView?.clearMatches()
     }
 
+    var night by remember { mutableStateOf(DocPrefs.night) }
+    var zoom by remember { mutableStateOf(DocPrefs.zoom) }
+    var stats by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(webView, night, zoom) {
+        webView?.let { w ->
+            w.settings.textZoom = zoom
+            w.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, if (night) android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(INVERT) } else null)
+        }
+    }
     // ---- Édition PDF : annotations, formulaire, enregistrement.
     var annot by remember { mutableStateOf<PdfAnnotations?>(null) }
     var textAt by remember { mutableStateOf<Pair<Int, androidx.compose.ui.geometry.Offset>?>(null) }
@@ -412,6 +421,27 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                             if (state is DocState.Pdf && !secure) {
                                 DropdownMenuItem(text = { Text("Remplir le formulaire") }, onClick = { menu = false; openForm() })
                             }
+                            if (state is DocState.Html || state is DocState.Pdf) {
+                                DropdownMenuItem(text = { Text(if (DocPrefs.night) "Mode jour" else "Mode nuit") }, onClick = {
+                                    menu = false; DocPrefs.night = !DocPrefs.night; night = DocPrefs.night
+                                })
+                            }
+                            if (state is DocState.Html) {
+                                DropdownMenuItem(text = { Text("Texte plus grand") }, onClick = { zoom = (zoom + 15).coerceAtMost(220); DocPrefs.zoom = zoom })
+                                DropdownMenuItem(text = { Text("Texte plus petit") }, onClick = { zoom = (zoom - 15).coerceAtLeast(70); DocPrefs.zoom = zoom })
+                            }
+                            if (!secure && (state is DocState.Html || state is DocState.Pdf)) {
+                                DropdownMenuItem(text = { Text("Imprimer / enregistrer en PDF") }, onClick = {
+                                    menu = false
+                                    DocPrint.print(context, file, (state as? DocState.Html)?.let { webView })
+                                })
+                            }
+                            if (state is DocState.Html || state is DocState.Pdf) {
+                                DropdownMenuItem(text = { Text("Statistiques") }, onClick = {
+                                    menu = false
+                                    scope.launch { stats = withContext(Dispatchers.IO) { DocPrint.stats(file, state) } }
+                                })
+                            }
                             DropdownMenuItem(text = { Text("Ouvrir avec…") }, onClick = { menu = false; openExternal() })
                             if (!secure) {
                                 DropdownMenuItem(text = { Text("Partager") }, onClick = { menu = false; FileOpener.share(context, listOf(file)) })
@@ -455,7 +485,7 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
                 )
                 is DocState.Pdf -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) {
-                        PdfViewer(s.pdf, annot, onTextRequest = { page, at -> textAt = page to at })
+                        PdfViewer(s.pdf, annot, night, onTextRequest = { page, at -> textAt = page to at })
                     }
                     annot?.let { PdfAnnotationToolbar(it) }
                 }
@@ -470,6 +500,14 @@ fun DocumentViewerScreen(path: String, secure: Boolean = false, onBack: () -> Un
         }
     }
 
+    stats?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { stats = null },
+            title = { Text("Statistiques") },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = { stats = null }) { Text("OK") } },
+        )
+    }
     if (busy) {
         androidx.compose.ui.window.Dialog(onDismissRequest = {}) { CircularProgressIndicator() }
     }
@@ -617,7 +655,7 @@ private fun blocked(code: Int = 403) =
     WebResourceResponse("text/plain", "utf-8", code, if (code == 404) "Not Found" else "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 @Composable
-private fun PdfViewer(pdf: PdfDocument, annot: PdfAnnotations?, onTextRequest: (Int, androidx.compose.ui.geometry.Offset) -> Unit) {
+private fun PdfViewer(pdf: PdfDocument, annot: PdfAnnotations?, night: Boolean, onTextRequest: (Int, androidx.compose.ui.geometry.Offset) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth
         val viewportWidth = widthPx.toFloat()
@@ -671,7 +709,7 @@ private fun PdfViewer(pdf: PdfDocument, annot: PdfAnnotations?, onTextRequest: (
                 },
         ) {
             items(pdf.pageCount) { index ->
-                PdfPage(pdf, index, widthPx * quality) {
+                PdfPage(pdf, index, widthPx * quality, night) {
                     if (annot != null) {
                         PdfMarksLayer(index, annot, listState, onTextRequest = { onTextRequest(index, it) }, modifier = Modifier.fillMaxSize())
                     }
@@ -702,7 +740,7 @@ private fun derivedPage(state: androidx.compose.foundation.lazy.LazyListState) =
     }
 
 @Composable
-private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int, overlay: @Composable () -> Unit = {}) {
+private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int, night: Boolean = false, overlay: @Composable () -> Unit = {}) {
     val bitmap by produceState<Bitmap?>(initialValue = null, index, renderWidth) {
         value = pdf.render(index, renderWidth)
     }
@@ -716,10 +754,27 @@ private fun PdfPage(pdf: PdfDocument, index: Int, renderWidth: Int, overlay: @Co
             .background(Color.White),
     ) {
         if (shown != null) {
-            Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", modifier = Modifier.fillMaxSize())
+            Image(
+                shown.asImageBitmap(), contentDescription = "Page ${index + 1}", modifier = Modifier.fillMaxSize(),
+                colorFilter = if (night) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(INVERT)) else null,
+            )
         } else {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
         overlay()
     }
+}
+
+/** Inversion des couleurs (mode nuit) : texte clair sur fond sombre. */
+private val INVERT = floatArrayOf(
+    -1f, 0f, 0f, 0f, 255f,
+    0f, -1f, 0f, 0f, 255f,
+    0f, 0f, -1f, 0f, 255f,
+    0f, 0f, 0f, 1f, 0f,
+)
+
+/** Préférences de lecture, gardées pendant la session. */
+object DocPrefs {
+    var night = false
+    var zoom = 100
 }

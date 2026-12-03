@@ -180,7 +180,7 @@ fun FichiersApp() {
                     showProgress = false
                 }
             }
-            if (showProgress) progress?.let { OperationProgressDialog(it, onCancel = OperationManager::cancel) }
+            if (showProgress) progress?.let { OperationProgressDialog(it, onCancel = OperationManager::cancel, onPause = OperationManager::togglePause) }
         }
     }
 }

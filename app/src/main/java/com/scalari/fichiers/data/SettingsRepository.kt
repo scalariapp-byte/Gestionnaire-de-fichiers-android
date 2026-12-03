@@ -55,6 +55,12 @@ data class AppSettings(
     val trashRetention: TrashRetention = TrashRetention.D30,
     /** Retire la position GPS des photos au moment de les partager (copie, l'original reste intact). */
     val shareWithoutLocation: Boolean = true,
+    /** Grille sans noms, grandes vignettes (photos). */
+    val gallery: Boolean = false,
+    /** Lignes plus serrées dans la liste. */
+    val compact: Boolean = false,
+    /** Derniers dossiers ouverts (le plus récent en premier). */
+    val recentFolders: List<String> = emptyList(),
     /** Chemin absolu du dossier → tri et affichage mémorisés. */
     val folderViews: Map<String, FolderView> = emptyMap(),
 ) {
@@ -81,6 +87,9 @@ class SettingsRepository(private val context: Context) {
         val TRASH_RETENTION = stringPreferencesKey("trash_retention")
         val FOLDER_VIEWS = stringSetPreferencesKey("folder_views")
         val SHARE_NO_LOCATION = booleanPreferencesKey("share_no_location")
+        val GALLERY = booleanPreferencesKey("gallery")
+        val COMPACT = booleanPreferencesKey("compact")
+        val RECENT_FOLDERS = stringPreferencesKey("recent_folders")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data
@@ -101,6 +110,9 @@ class SettingsRepository(private val context: Context) {
                 vaultLockDelay = p[Keys.VAULT_LOCK_DELAY]?.let { runCatching { VaultLockDelay.valueOf(it) }.getOrNull() } ?: VaultLockDelay.IMMEDIATE,
                 trashRetention = p[Keys.TRASH_RETENTION]?.let { runCatching { TrashRetention.valueOf(it) }.getOrNull() } ?: TrashRetention.D30,
                 shareWithoutLocation = p[Keys.SHARE_NO_LOCATION] ?: true,
+                gallery = p[Keys.GALLERY] ?: false,
+                compact = p[Keys.COMPACT] ?: false,
+                recentFolders = p[Keys.RECENT_FOLDERS]?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
                 folderViews = p[Keys.FOLDER_VIEWS].orEmpty().mapNotNull(::decodeFolderView).toMap(),
             )
         }
@@ -120,6 +132,14 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUseTrash(value: Boolean) { context.dataStore.edit { it[Keys.USE_TRASH] = value } }
     suspend fun setVaultScreenshots(value: Boolean) { context.dataStore.edit { it[Keys.VAULT_SCREENSHOTS] = value } }
     suspend fun setVaultLockDelay(value: VaultLockDelay) { context.dataStore.edit { it[Keys.VAULT_LOCK_DELAY] = value.name } }
+    suspend fun setGallery(value: Boolean) { context.dataStore.edit { it[Keys.GALLERY] = value } }
+    suspend fun setCompact(value: Boolean) { context.dataStore.edit { it[Keys.COMPACT] = value } }
+    suspend fun addRecentFolder(path: String) {
+        context.dataStore.edit {
+            val list = it[Keys.RECENT_FOLDERS]?.split('\n')?.filter { p -> p.isNotBlank() && p != path }.orEmpty()
+            it[Keys.RECENT_FOLDERS] = (listOf(path) + list).take(8).joinToString("\n")
+        }
+    }
     suspend fun setShareWithoutLocation(value: Boolean) { context.dataStore.edit { it[Keys.SHARE_NO_LOCATION] = value } }
     suspend fun setTrashRetention(value: TrashRetention) { context.dataStore.edit { it[Keys.TRASH_RETENTION] = value.name } }
 

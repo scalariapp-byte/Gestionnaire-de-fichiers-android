@@ -59,4 +59,51 @@ object FileOpener {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         runCatching { context.startActivity(Intent.createChooser(intent, "Partager")) }
     }
+
+    private fun sendIntent(context: Context, files: List<File>): Intent? {
+        val uris = files.filter { it.isFile }.mapNotNull { runCatching { uriFor(context, it) }.getOrNull() }
+        if (uris.isEmpty()) return null
+        val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        intent.type = if (files.size == 1) mimeTypeOf(files.first()) else "*/*"
+        intent.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        return intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /** Envoi direct par Bluetooth (sans passer par la liste de partage). Faux si indisponible. */
+    fun sendBluetooth(context: Context, files: List<File>): Boolean {
+        val intent = sendIntent(context, files) ?: return false
+        val bt = context.packageManager.queryIntentActivities(intent, 0)
+            .firstOrNull { it.activityInfo.packageName.contains("bluetooth", ignoreCase = true) } ?: return false
+        intent.setClassName(bt.activityInfo.packageName, bt.activityInfo.name)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /** Pièces jointes d'un e-mail : seules les applis de messagerie sont proposées. */
+    fun sendEmail(context: Context, files: List<File>): Boolean {
+        val intent = sendIntent(context, files) ?: return false
+        intent.selector = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+        return runCatching { context.startActivity(Intent.createChooser(intent, "Envoyer par e-mail").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
+    /**
+     * Prépare les pièces jointes : dossiers et envois de plus de 20 Mo sont regroupés en un ZIP
+     * (dans le cache). Renvoie les fichiers à joindre et leur taille totale.
+     */
+    fun prepareEmail(context: Context, files: List<File>): Pair<List<File>, Long> {
+        val total = files.sumOf { com.scalari.fichiers.data.FileOps.sizeOf(it) }
+        if (files.none { it.isDirectory } && total <= 20L * 1024 * 1024) return files to total
+        val dir = File(context.cacheDir, "email").apply { deleteRecursively(); mkdirs() }
+        val zip = File(dir, (files.singleOrNull()?.nameWithoutExtension ?: "fichiers") + ".zip")
+        java.util.zip.ZipOutputStream(zip.outputStream().buffered()).use { z ->
+            z.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
+            for (root in files) for (f in root.walkTopDown().filter { it.isFile }) {
+                val rel = root.parentFile?.let { f.relativeTo(it).path } ?: f.name
+                z.putNextEntry(java.util.zip.ZipEntry(rel))
+                f.inputStream().use { it.copyTo(z) }
+                z.closeEntry()
+            }
+        }
+        return listOf(zip) to zip.length()
+    }
 }

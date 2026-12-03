@@ -51,6 +51,9 @@ object ArchiveExtractor {
     }
 
     /** Extrait [archive] dans [dest] (dossier existant). Retourne la liste des fichiers créés. */
+    /** Mot de passe des archives 7z chiffrées (fourni juste avant l'extraction). */
+    @Volatile var password: String? = null
+
     fun extract(archive: File, dest: File, cancel: () -> Unit, progress: Progress): List<File> {
         val lower = archive.name.lowercase(Locale.ROOT)
         return when {
@@ -129,7 +132,13 @@ object ArchiveExtractor {
     @Suppress("DEPRECATION")
     private fun extract7z(archive: File, dest: File, cancel: () -> Unit, progress: Progress): List<File> {
         val created = ArrayList<File>()
-        SevenZFile(archive).use { z ->
+        val pw = password
+        val opened = try {
+            if (pw.isNullOrEmpty()) SevenZFile(archive) else SevenZFile(archive, pw.toCharArray())
+        } catch (e: org.apache.commons.compress.PasswordRequiredException) {
+            throw IOException("Archive protégée : choisissez « Avec mot de passe »")
+        }
+        opened.use { z ->
             val total = z.entries.sumOf { if (it.hasStream()) it.size else 0L }
             var done = 0L
             while (true) {

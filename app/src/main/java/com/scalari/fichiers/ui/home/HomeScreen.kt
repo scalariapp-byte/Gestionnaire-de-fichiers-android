@@ -2,6 +2,7 @@
 
 package com.scalari.fichiers.ui.home
 
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import android.os.Environment
@@ -155,6 +156,9 @@ class HomeActions(
     /** Autres clouds installés (OneDrive, Dropbox) : affichés en une ligne discrète. */
     val otherClouds: List<com.scalari.fichiers.ui.CloudApps.App> = emptyList(),
     val onOpenCloud: (String) -> Unit = {},
+    val recentFolders: List<String> = emptyList(),
+    /** Déplace les photos de l'appareil photo : vers la carte SD (true) ou vers le stockage interne. */
+    val onMovePhotos: (toSd: Boolean, sd: StorageRoot) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -185,6 +189,19 @@ fun HomeScreen(navigator: AppNavigator) {
     var otherClouds by remember { mutableStateOf(com.scalari.fichiers.ui.CloudApps.installedOthers(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { otherClouds = com.scalari.fichiers.ui.CloudApps.installedOthers(context) }
     val actions = HomeActions(
+        recentFolders = settings.recentFolders,
+        onMovePhotos = { toSd, sd ->
+            val internal = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera")
+            val external = File(sd.path, "DCIM/Camera")
+            val from = if (toSd) internal else external
+            val to = if (toSd) external else internal
+            val files = from.listFiles()?.filter { it.isFile }.orEmpty()
+            if (files.isEmpty()) scope.launch { snackbar.showSnackbar("Aucune photo à déplacer dans ${from.path}") }
+            else {
+                to.mkdirs()
+                com.scalari.fichiers.data.OperationManager.paste(files, to, move = true)
+            }
+        },
         otherClouds = otherClouds,
         onOpenCloud = { com.scalari.fichiers.ui.CloudApps.open(context, it) },
         onDriveImport = { runCatching { driveImport.launch(arrayOf("*/*")) } },
@@ -246,6 +263,17 @@ fun HomeContent(
     ) {
         Header(actions)
         UpdateBanner(update, actions)
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var crash by remember { mutableStateOf(com.scalari.fichiers.data.CrashReporter.pending(ctx)) }
+        crash?.let { report ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { com.scalari.fichiers.data.CrashReporter.clear(ctx); crash = null },
+                title = { Text("L'appli s'est arrêtée") },
+                text = { Text("Envoyer le rapport de plantage ? Une page GitHub pré-remplie s'ouvre ; vous pouvez la relire avant d'envoyer. Il ne contient aucun fichier, seulement le modèle du téléphone et l'endroit de l'erreur.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { com.scalari.fichiers.data.CrashReporter.send(ctx, report); crash = null }) { Text("Envoyer") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { com.scalari.fichiers.data.CrashReporter.clear(ctx); crash = null }) { Text("Ignorer") } },
+            )
+        }
 
         val primary = roots.firstOrNull { it.isPrimary } ?: roots.firstOrNull()
         if (primary != null) StorageCompact(primary, others = roots - primary, onOpen = actions.onOpenPath, onAnalyze = actions.onAnalyze, onAnalyzeRoot = actions.onAnalyzeRoot)
@@ -257,6 +285,39 @@ fun HomeContent(
                     row.forEach { c -> CategoryTile(c, stats[c], Modifier.weight(1f)) { actions.onCategory(c) } }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
+        }
+
+        val recents = remember(actions.recentFolders) { actions.recentFolders.filter { File(it).isDirectory }.take(6) }
+        if (recents.isNotEmpty()) {
+            SectionTitle("Dossiers récents")
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(recents.size) { i ->
+                    val f = File(recents[i])
+                    androidx.compose.material3.AssistChip(
+                        onClick = { actions.onOpenPath(f.absolutePath) },
+                        label = { Text(f.name, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Filled.Folder, null, Modifier.size(18.dp)) },
+                    )
+                }
+            }
+        }
+        roots.firstOrNull { it.isRemovable }?.let { sd ->
+            var ask by remember { mutableStateOf(false) }
+            androidx.compose.material3.TextButton(onClick = { ask = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text("Photos : stockage interne ⇄ carte SD")
+            }
+            if (ask) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { ask = false },
+                    title = { Text("Déplacer les photos") },
+                    text = { Text("Photos et vidéos de l'appareil photo (DCIM/Camera). Elles sont déplacées, pas copiées.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; actions.onMovePhotos(true, sd) }) { Text("Vers la carte SD") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false; actions.onMovePhotos(false, sd) }) { Text("Vers l'interne") } },
+                )
             }
         }
 

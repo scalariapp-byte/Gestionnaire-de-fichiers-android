@@ -33,6 +33,12 @@ data class OperationProgress(
     val totalBytes: Long = 0,
     val processedItems: Int = 0,
     val totalItems: Int = 0,
+    /** Débit moyen (octets/s) et temps restant estimé (s), 0 si inconnu. */
+    val speed: Long = 0,
+    val etaSeconds: Long = 0,
+    /** Opérations en attente derrière celle-ci. */
+    val queued: Int = 0,
+    val paused: Boolean = false,
 ) {
     /** Progression 0..1, ou null si indéterminée. */
     val fraction: Float?
@@ -62,11 +68,27 @@ object OperationManager {
 
     private var job: Job? = null
     private const val MAX_SCAN = 2000
+    /** Les opérations s'exécutent l'une après l'autre (file d'attente). */
+    private val serial = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var waiting = 0
+    @Volatile var paused = false
+        private set
 
     val isBusy: Boolean get() = job?.isActive == true
 
     fun cancel() {
+        paused = false
         job?.cancel()
+    }
+
+    fun togglePause() {
+        paused = !paused
+        _progress.value = _progress.value?.copy(paused = paused)
+    }
+
+    /** Attend la reprise si l'utilisateur a mis en pause. */
+    private suspend fun awaitResume() {
+        while (paused) kotlinx.coroutines.delay(200)
     }
 
     fun notifyChanged() {
@@ -77,23 +99,30 @@ object OperationManager {
         var bytes = 0L
         var items = 0
         private var last = 0L
+        private val start = SystemClock.uptimeMillis()
+        private var pausedMs = 0L
+        fun addPause(ms: Long) { pausedMs += ms }
         fun update(name: String, force: Boolean = false) {
             val now = SystemClock.uptimeMillis()
-            if (force || now - last > 100) {
+            if (force || now - last > 250) {
                 last = now
-                OperationManager._progress.value = OperationProgress(title, name, bytes, totalBytes, items, totalItems)
+                val elapsed = (now - start - pausedMs).coerceAtLeast(1)
+                val speed = if (elapsed > 800) bytes * 1000 / elapsed else 0L
+                val eta = if (speed > 0 && totalBytes > bytes) (totalBytes - bytes) / speed else 0L
+                OperationManager._progress.value = OperationProgress(title, name, bytes, totalBytes, items, totalItems, speed, eta, waiting, paused)
             }
         }
     }
 
     /** [quiet] : pas de message de réussite (les erreurs restent signalées). */
     private fun run(title: String, quiet: Boolean = false, block: suspend (touched: MutableSet<String>) -> String) {
-        if (isBusy) {
-            _messages.tryEmit("Une opération est déjà en cours")
-            return
-        }
-        _progress.value = OperationProgress(title)
-        job = scope.launch {
+        if (isBusy) _messages.tryEmit("$title : en attente de l'opération en cours")
+        waiting++
+        scope.launch {
+          serial.lock()
+          waiting--
+          job = coroutineContext[Job]
+          _progress.value = OperationProgress(title, queued = waiting)
             val touched = LinkedHashSet<String>()
             try {
                 val message = block(touched)
@@ -104,9 +133,11 @@ object OperationManager {
             } catch (e: Exception) {
                 _messages.tryEmit("Erreur : ${e.message ?: e.javaClass.simpleName}")
             } finally {
+                paused = false
                 _progress.value = null
                 _changes.tryEmit(Unit)
                 scan(touched)
+                serial.unlock()
             }
         }
     }
@@ -185,6 +216,12 @@ object OperationManager {
                             t.bytes += n
                             t.update(src.name)
                             currentCoroutineContext().ensureActive()
+                            if (paused) {
+                                val p0 = SystemClock.uptimeMillis()
+                                t.update(src.name, force = true)
+                                awaitResume()
+                                t.addPause(SystemClock.uptimeMillis() - p0)
+                            }
                         }
                     }
                 }
@@ -293,7 +330,29 @@ object OperationManager {
         "${plural(done, "fichier")} importé${if (done > 1) "s" else ""} dans ${targetDir.name.ifEmpty { "/" }}"
     }
 
-    fun compress(files: List<File>, zipFile: File) = run("Compression") { touched ->
+    fun compress(files: List<File>, zipFile: File, password: String? = null) = run("Compression") { touched ->
+        if (!password.isNullOrEmpty()) {
+            // ZIP chiffré AES-256 (zip4j) : lisible par 7-Zip, WinRAR, et l'explorateur de macOS récent.
+            try {
+                val params = net.lingala.zip4j.model.ZipParameters().apply {
+                    isEncryptFiles = true
+                    encryptionMethod = net.lingala.zip4j.model.enums.EncryptionMethod.AES
+                    aesKeyStrength = net.lingala.zip4j.model.enums.AesKeyStrength.KEY_STRENGTH_256
+                }
+                Tracker("Compression", 0, files.size).update(zipFile.name, force = true)
+                net.lingala.zip4j.ZipFile(zipFile, password.toCharArray()).use { z ->
+                    for (f in files) {
+                        currentCoroutineContext().ensureActive()
+                        if (f.isDirectory) z.addFolder(f, params) else z.addFile(f, params)
+                    }
+                }
+            } catch (e: Throwable) {
+                zipFile.delete()
+                throw e
+            }
+            touched += zipFile.absolutePath
+            return@run "Archive protégée créée : ${zipFile.name}"
+        }
         val baseDir = files.first().parentFile
         val t = Tracker("Compression", files.sumOf { FileOps.sizeOf(it) }, files.size)
         try {
@@ -344,8 +403,22 @@ object OperationManager {
             }
         }
 
-    fun extract(zip: File, parentDir: File) = run("Extraction") { touched ->
+    fun extract(zip: File, parentDir: File, password: String? = null) = run("Extraction") { touched ->
         val dest = FileOps.uniqueFile(parentDir, ArchiveExtractor.baseName(zip.name))
+        val encryptedZip = ArchiveExtractor.isZip(zip.name) && runCatching { net.lingala.zip4j.ZipFile(zip).use { it.isEncrypted } }.getOrDefault(false)
+        if (encryptedZip) {
+            if (password.isNullOrEmpty()) throw IOException("Archive protégée : choisissez « Avec mot de passe »")
+            Tracker("Extraction", 0, 0).update(zip.name, force = true)
+            try {
+                net.lingala.zip4j.ZipFile(zip, password.toCharArray()).use { it.extractAll(dest.path) }
+            } catch (e: net.lingala.zip4j.exception.ZipException) {
+                dest.deleteRecursively()
+                throw IOException(if (e.type == net.lingala.zip4j.exception.ZipException.Type.WRONG_PASSWORD) "Mot de passe incorrect" else (e.message ?: "Archive illisible"))
+            }
+            collectPaths(dest, touched)
+            return@run "Extrait dans « ${dest.name} »"
+        }
+        ArchiveExtractor.password = password
         if (!ArchiveExtractor.isZip(zip.name)) {
             if (!dest.mkdirs()) throw IOException("Impossible de créer ${dest.name}")
             val ctx = currentCoroutineContext()

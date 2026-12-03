@@ -140,6 +140,7 @@ fun FileRow(
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     supporting: String = item.subtitle(),
+    compact: Boolean = false,
 ) {
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
@@ -152,11 +153,11 @@ fun FileRow(
             .clip(MaterialTheme.shapes.medium)
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            FileThumbnail(item, Modifier.size(48.dp))
+            FileThumbnail(item, Modifier.size(if (compact) 34.dp else 48.dp))
             if (selected) SelectedBadge(Modifier.align(Alignment.BottomEnd))
         }
         Column(
@@ -211,11 +212,32 @@ fun FileGridItem(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    gallery: Boolean = false,
 ) {
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         label = "gridBg",
     )
+    if (gallery) {
+        // Galerie : vignette seule, bord à bord ; les dossiers gardent leur nom.
+        Box(
+            modifier
+                .padding(1.dp)
+                .background(bg)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(if (selected) 6.dp else 0.dp),
+        ) {
+            FileThumbnail(item, Modifier.fillMaxWidth().aspectRatio(1f), iconSize = 40)
+            if (item.isDirectory) {
+                Text(
+                    item.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(4.dp),
+                )
+            }
+            if (selected) SelectedBadge(Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        return
+    }
     Column(
         modifier = modifier
             .padding(4.dp)

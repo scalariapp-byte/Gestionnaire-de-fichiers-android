@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Autorenew
@@ -114,6 +115,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SwitchItem(Icons.Outlined.GridView, "Affichage en grille", "Vignettes au lieu de la liste", settings.gridView, first = true) {
                     scope.launch { repo.setGridView(it) }
                 }
+                SwitchItem(Icons.Outlined.ViewList, "Liste compacte", "Lignes plus serrées, petites vignettes", settings.compact) {
+                    scope.launch { repo.setCompact(it) }
+                }
                 SwitchItem(Icons.Outlined.CreateNewFolder, "Dossiers en premier", "Avant les fichiers dans chaque dossier", settings.foldersFirst) {
                     scope.launch { repo.setFoldersFirst(it) }
                 }
@@ -158,6 +162,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SwitchItem(Icons.Outlined.Screenshot, "Captures d'écran", "Autoriser captures et enregistrement d'écran", settings.vaultScreenshots) {
                     scope.launch { repo.setVaultScreenshots(it) }
                 }
+            }
+
+            Group("Aide") {
+                var help by remember { mutableStateOf(false) }
+                Item(Icons.Outlined.Info, "Guide des fonctions", "Comment sélectionner, partager, annoter…", first = true) { help = true }
+                if (help) HelpDialog(onDismiss = { help = false })
             }
 
             Group("Mises à jour") {

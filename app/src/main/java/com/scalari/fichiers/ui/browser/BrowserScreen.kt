@@ -59,6 +59,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Eject
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -174,6 +180,8 @@ private sealed interface BrowserDialog {
     data class Vault(val files: List<File>) : BrowserDialog
     data class Drop(val files: List<File>, val target: File) : BrowserDialog
     data class Wifi(val files: List<File>) : BrowserDialog
+    data class ArchivePassword(val item: FileItem) : BrowserDialog
+    data class ApkCheck(val item: FileItem, val report: com.scalari.fichiers.data.ApkInspector.Report) : BrowserDialog
 }
 
 /**
@@ -291,13 +299,18 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
         when {
             item.isDirectory -> goTo(item.file)
             com.scalari.fichiers.data.ArchiveExtractor.isArchive(item.name) -> dialog = BrowserDialog.Archive(item)
+            item.extension == "apk" -> scope.launch {
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.scalari.fichiers.data.ApkInspector.inspect(context, item.file) }
+                if (r == null) message("APK illisible ou endommagé") else dialog = BrowserDialog.ApkCheck(item, r)
+            }
             navigator.openInternal(item) -> Unit
             !FileOpener.openExternal(context, item.file) -> message("Aucune application pour ouvrir ce fichier")
         }
     }
 
     fun onItemClick(item: FileItem) = if (state.selectionMode) vm.toggleSelection(item) else open(item)
-    fun onItemLongClick(item: FileItem) = vm.toggleSelection(item)
+    // En sélection, appui long sur un autre élément : sélectionne toute la plage.
+    fun onItemLongClick(item: FileItem) = if (state.selectionMode) vm.selectRange(item) else vm.toggleSelection(item)
     // Un élément déjà sélectionné : l'appui long sert à le faire glisser.
     fun longClickFor(item: FileItem): (() -> Unit)? =
         if (state.selectionMode && item.path in state.selected) null else ({ onItemLongClick(item) })
@@ -373,11 +386,23 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                         IconButton(onClick = {
                             scope.launch {
                                 val path = state.currentDir.absolutePath
-                                if (folderView != null) repo.setFolderView(path, folderView.copy(grid = !folderView.grid))
-                                else repo.setGridView(!settings.gridView)
+                                // Liste → Grille → Galerie → Liste.
+                                if (settings.gridView && !globalSettings.gallery) repo.setGallery(true)
+                                else {
+                                    repo.setGallery(false)
+                                    val grid = !settings.gridView
+                                    if (folderView != null) repo.setFolderView(path, folderView.copy(grid = grid)) else repo.setGridView(grid)
+                                }
                             }
                         }) {
-                            Icon(if (settings.gridView) Icons.Filled.ViewList else Icons.Filled.GridView, "Changer d'affichage")
+                            Icon(
+                                when {
+                                    !settings.gridView -> Icons.Filled.GridView
+                                    !globalSettings.gallery -> Icons.Filled.PhotoLibrary
+                                    else -> Icons.Filled.ViewList
+                                },
+                                "Changer d'affichage (liste, grille, galerie)",
+                            )
                         }
                         var menu by remember { mutableStateOf(false) }
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Plus") }
@@ -400,6 +425,13 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                     .onFailure { message("Sélecteur de fichiers indisponible") }
                             }
                             MenuItem("Recevoir en Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; dialog = BrowserDialog.Wifi(emptyList()) }
+                            if (state.volumes.any { it.isRemovable && FileOps.isInside(state.currentDir, it.path) || it.isRemovable && it.path == state.rootDir }) {
+                                MenuItem("Éjecter (réglages Android)", Icons.Filled.Eject) {
+                                    menu = false
+                                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+                                    message("Touchez la clé ou la carte, puis « Éjecter »")
+                                }
+                            }
                             MenuItem("Tout sélectionner", Icons.Filled.SelectAll) { menu = false; vm.selectAll() }
                             MenuItem("Propriétés du dossier", Icons.Filled.Info) {
                                 menu = false; dialog = BrowserDialog.Properties(listOf(state.currentDir))
@@ -436,6 +468,24 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     onDrive = { sendToDrive(vm.selectedFiles()); vm.clearSelection() },
                     otherClouds = otherClouds,
                     onWifi = { dialog = BrowserDialog.Wifi(vm.selectedFiles()); vm.clearSelection() },
+                    onBluetooth = {
+                        val files = vm.selectedFiles()
+                        vm.clearSelection()
+                        if (files.any { it.isDirectory }) message("Bluetooth : fichiers seulement (compressez les dossiers)")
+                        else if (!FileOpener.sendBluetooth(context, files)) message("Bluetooth indisponible sur ce téléphone")
+                    },
+                    onEmail = {
+                        val files = vm.selectedFiles()
+                        vm.clearSelection()
+                        scope.launch {
+                            message("Préparation des pièces jointes…")
+                            val (att, size) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { FileOpener.prepareEmail(context, files) }.getOrDefault(files to 0L)
+                            }
+                            if (size > 25L * 1024 * 1024) message("Attention : ${com.scalari.fichiers.data.formatSize(size)}, la plupart des messageries refusent au-delà de 25 Mo. Préférez Drive ou le Wi-Fi.")
+                            if (!FileOpener.sendEmail(context, att)) message("Aucune application de messagerie")
+                        }
+                    },
                     onCloud = { app ->
                         val files = vm.selectedFiles()
                         vm.clearSelection()
@@ -548,7 +598,7 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     )
 
                     settings.gridView -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(108.dp),
+                        columns = GridCells.Adaptive(if (globalSettings.gallery) 96.dp else 108.dp),
                         state = gridState,
                         contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 88.dp),
                         modifier = Modifier.fillMaxSize(),
@@ -560,6 +610,8 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                 selected = item.path in state.selected || item.path == hoverTarget,
                                 onClick = { onItemClick(item) },
                                 onLongClick = longClickFor(item),
+                            compact = globalSettings.compact,
+                                gallery = globalSettings.gallery,
                             )
                         }
                     }
@@ -687,13 +739,69 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
             )
         }
 
-        is BrowserDialog.Compress -> NameInputDialog(
-            title = "Compresser en ZIP",
-            initial = (d.files.singleOrNull()?.nameWithoutExtension ?: state.currentDir.name.ifEmpty { "archive" }) + ".zip",
-            confirmLabel = "Compresser",
-            onDismiss = { dialog = null },
-            onConfirm = { dialog = null; vm.compress(d.files, it) },
+        is BrowserDialog.Compress -> {
+            var name by remember { mutableStateOf((d.files.singleOrNull()?.nameWithoutExtension ?: state.currentDir.name.ifEmpty { "archive" }) + ".zip") }
+            var pw by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("Compresser en ZIP") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
+                        androidx.compose.material3.OutlinedTextField(
+                            pw, { pw = it }, label = { Text("Mot de passe (facultatif)") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            supportingText = { Text(if (pw.isEmpty()) "Sans mot de passe : ZIP ordinaire" else "Chiffrement AES-256") },
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = name.isNotBlank(), onClick = {
+                        dialog = null
+                        val n = if (name.endsWith(".zip", true)) name.trim() else name.trim() + ".zip"
+                        vm.compress(d.files, n, pw.ifEmpty { null })
+                    }) { Text("Compresser") }
+                },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Annuler") } },
+            )
+        }
+
+        is BrowserDialog.ApkCheck -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            icon = { Icon(if (d.report.alerts.isEmpty()) Icons.Filled.Android else Icons.Filled.Warning, null) },
+            title = { Text("${d.report.label} ${d.report.version}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(d.report.packageName, style = MaterialTheme.typography.bodySmall)
+                    d.report.alerts.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+                    d.report.warnings.forEach { Text(it) }
+                    if (d.report.alerts.isEmpty() && d.report.warnings.isEmpty()) Text("Aucun point d'attention détecté.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dialog = null
+                    if (!FileOpener.openExternal(context, d.item.file)) message("Installation impossible")
+                }) { Text(if (d.report.alerts.isEmpty()) "Installer" else "Installer quand même") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Annuler") } },
         )
+
+        is BrowserDialog.ArchivePassword -> {
+            var pw by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("Mot de passe de l'archive") },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        pw, { pw = it }, singleLine = true, label = { Text(d.item.name) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    )
+                },
+                confirmButton = { TextButton(enabled = pw.isNotEmpty(), onClick = { dialog = null; vm.extract(d.item, pw) }) { Text("Extraire") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Annuler") } },
+            )
+        }
 
         is BrowserDialog.Vault -> ConfirmDialog(
             title = "Mettre au coffre-fort ?",
@@ -721,10 +829,15 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                 TextButton(onClick = { dialog = null; vm.extract(d.item) }) { Text("Extraire ici") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    dialog = null
-                    if (!FileOpener.openExternal(context, d.item.file)) message("Aucune application pour ouvrir ce fichier")
-                }) { Text("Ouvrir avec…") }
+                Row {
+                    if (d.item.extension in setOf("zip", "7z")) {
+                        TextButton(onClick = { dialog = BrowserDialog.ArchivePassword(d.item) }) { Text("Mot de passe…") }
+                    }
+                    TextButton(onClick = {
+                        dialog = null
+                        if (!FileOpener.openExternal(context, d.item.file)) message("Aucune application pour ouvrir ce fichier")
+                    }) { Text("Ouvrir avec…") }
+                }
             },
         )
     }
@@ -782,6 +895,8 @@ fun SelectionToolbar(
     otherClouds: List<com.scalari.fichiers.ui.CloudApps.App> = emptyList(),
     onCloud: (com.scalari.fichiers.ui.CloudApps.App) -> Unit = {},
     onWifi: () -> Unit = {},
+    onBluetooth: () -> Unit = {},
+    onEmail: () -> Unit = {},
 ) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -821,6 +936,8 @@ fun SelectionToolbar(
                         MenuItem("Envoyer vers ${app.name}", Icons.Filled.CloudUpload) { menu = false; onCloud(app) }
                     }
                     MenuItem("Envoyer en Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; onWifi() }
+                    MenuItem("Envoyer par Bluetooth", Icons.Filled.Bluetooth) { menu = false; onBluetooth() }
+                    MenuItem("Envoyer par e-mail", Icons.Filled.Email) { menu = false; onEmail() }
                     MenuItem("Mettre au coffre-fort", Icons.Filled.Lock) { menu = false; onVault() }
                     MenuItem("Compresser (ZIP)", Icons.Filled.Archive) { menu = false; onCompress() }
                     MenuItem("Propriétés", Icons.Filled.Info) { menu = false; onProperties() }

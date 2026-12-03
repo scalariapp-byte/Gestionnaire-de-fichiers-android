@@ -232,7 +232,7 @@ private fun Property(label: String, value: String) {
 }
 
 @Composable
-fun OperationProgressDialog(progress: OperationProgress, onCancel: () -> Unit) {
+fun OperationProgressDialog(progress: OperationProgress, onCancel: () -> Unit, onPause: (() -> Unit)? = null) {
     AlertDialog(
         onDismissRequest = {},
         title = { Text(progress.title) },
@@ -252,6 +252,15 @@ fun OperationProgressDialog(progress: OperationProgress, onCancel: () -> Unit) {
                             if (isNotEmpty()) append(" · ")
                             append("${progress.processedItems} / ${progress.totalItems}")
                         }
+                        if (progress.paused) append("\nEn pause")
+                        else if (progress.speed > 0) {
+                            append("\n${formatSize(progress.speed)}/s")
+                            if (progress.etaSeconds > 0) {
+                                val e = progress.etaSeconds
+                                append(" · reste ").append(if (e >= 3600) "${e / 3600} h ${(e % 3600) / 60} min" else if (e >= 60) "${e / 60} min ${e % 60} s" else "$e s")
+                            }
+                        }
+                        if (progress.queued > 0) append("\n${progress.queued} opération${if (progress.queued > 1) "s" else ""} en attente")
                     }
                     Text(detail, style = MaterialTheme.typography.bodySmall)
                 } else {
@@ -260,5 +269,8 @@ fun OperationProgressDialog(progress: OperationProgress, onCancel: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onCancel) { Text("Annuler") } },
+        dismissButton = if (onPause != null && progress.totalBytes > 0) ({
+            TextButton(onClick = onPause) { Text(if (progress.paused) "Reprendre" else "Pause") }
+        }) else null,
     )
 }

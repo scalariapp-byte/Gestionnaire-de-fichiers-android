@@ -19,6 +19,7 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert 
 - **Éditeur de texte** intégré (txt, md, json, code…) avec enregistrement atomique.
 - **Transfert Wi-Fi par QR code** : l'autre téléphone (ou un PC), sur le même Wi-Fi, scanne le code et télécharge les fichiers choisis (dossiers en ZIP) ou en envoie (reçus dans Téléchargements/Reçus), sans installer d'appli. Adresse secrète, réseau local uniquement, arrêt à la fermeture.
 - **Clouds** : Google Drive, et OneDrive / Dropbox s'ils sont installés (ligne discrète à l'accueil, « Envoyer vers… » dans la sélection), via leurs applis.
+- **v1.27** : sélection d'une plage (appui long), vues Galerie et Liste compacte, dossiers récents ; copies en file d'attente avec pause, vitesse et temps restant ; ZIP protégés AES-256 et extraction ZIP/7z avec mot de passe ; documents : mode nuit, taille du texte, impression / PDF, statistiques ; photos interne ⇄ carte SD ; contrôle des APK (signature, permissions) ; envoi Bluetooth et e-mail (compression auto) ; éjection ; rapport de plantage ; aide intégrée.
 - **Partage**, **ouvrir avec…**, installation d'APK, **propriétés** (taille récursive, nombre de fichiers, droits).
 - Thème clair / sombre / système, couleurs dynamiques (Android 12+).
 

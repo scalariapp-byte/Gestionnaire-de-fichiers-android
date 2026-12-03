@@ -38,6 +38,7 @@ class FileManagerApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.scalari.fichiers.data.CrashReporter.install(this)
         settings = SettingsRepository(this)
         settingsState = settings.settings.stateIn(appScope, SharingStarted.Eagerly, AppSettings())
         VaultManager.clearTemp(this)

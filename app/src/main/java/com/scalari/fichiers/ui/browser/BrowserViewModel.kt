@@ -135,6 +135,9 @@ class BrowserViewModel(app: Application, startPath: String?, openSearch: Boolean
         searchJob?.cancel()
         val current = _state.value.currentDir
         if (addToHistory && current.absolutePath != dir.absolutePath) history.addLast(current)
+        if (dir.absolutePath != _state.value.rootDir.absolutePath) {
+            viewModelScope.launch { com.scalari.fichiers.FileManagerApp.instance.settings.addRecentFolder(dir.absolutePath) }
+        }
         _state.update {
             it.copy(
                 currentDir = dir, items = emptyList(), loading = true, error = null,
@@ -154,8 +157,21 @@ class BrowserViewModel(app: Application, startPath: String?, openSearch: Boolean
 
     // ------------------------------------------------------------ Sélection
 
-    fun toggleSelection(item: FileItem) = _state.update {
-        it.copy(selected = if (item.path in it.selected) it.selected - item.path else it.selected + item.path)
+    private var anchor: String? = null
+
+    fun toggleSelection(item: FileItem) {
+        anchor = item.path
+        _state.update { it.copy(selected = if (item.path in it.selected) it.selected - item.path else it.selected + item.path) }
+    }
+
+    /** Sélectionne tous les éléments entre le dernier touché et [item] (inclus). */
+    fun selectRange(item: FileItem) {
+        val list = _state.value.visibleItems
+        val a = list.indexOfFirst { it.path == anchor }
+        val b = list.indexOfFirst { it.path == item.path }
+        if (a < 0 || b < 0) return toggleSelection(item)
+        anchor = item.path
+        _state.update { st -> st.copy(selected = st.selected + list.subList(minOf(a, b), maxOf(a, b) + 1).map { it.path }) }
     }
 
     fun selectAll() = _state.update { st -> st.copy(selected = st.visibleItems.mapTo(HashSet()) { it.path }) }
@@ -251,14 +267,14 @@ class BrowserViewModel(app: Application, startPath: String?, openSearch: Boolean
         clearSelection()
     }
 
-    fun compress(files: List<File>, name: String) {
+    fun compress(files: List<File>, name: String, password: String? = null) {
         val zipName = if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
         val target = FileOps.uniqueFile(_state.value.currentDir, zipName)
-        OperationManager.compress(files, target)
+        OperationManager.compress(files, target, password)
         clearSelection()
     }
 
-    fun extract(item: FileItem) = OperationManager.extract(item.file, _state.value.currentDir)
+    fun extract(item: FileItem, password: String? = null) = OperationManager.extract(item.file, _state.value.currentDir, password)
 
     fun toggleFavorite(path: String) {
         viewModelScope.launch {
