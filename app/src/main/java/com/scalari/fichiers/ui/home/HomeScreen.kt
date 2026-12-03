@@ -70,6 +70,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,6 +152,9 @@ class HomeActions(
     val onOpenUpdatePage: (com.scalari.fichiers.update.Release?) -> Unit = {},
     val onDriveImport: () -> Unit = {},
     val onOpenDrive: () -> Unit = {},
+    /** Autres clouds installés (OneDrive, Dropbox) : affichés en une ligne discrète. */
+    val otherClouds: List<com.scalari.fichiers.ui.CloudApps.App> = emptyList(),
+    val onOpenCloud: (String) -> Unit = {},
 )
 
 @Composable
@@ -177,7 +182,11 @@ fun HomeScreen(navigator: AppNavigator) {
             com.scalari.fichiers.data.OperationManager.importUris(uris, downloads)
         }
     }
+    var otherClouds by remember { mutableStateOf(com.scalari.fichiers.ui.CloudApps.installedOthers(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { otherClouds = com.scalari.fichiers.ui.CloudApps.installedOthers(context) }
     val actions = HomeActions(
+        otherClouds = otherClouds,
+        onOpenCloud = { com.scalari.fichiers.ui.CloudApps.open(context, it) },
         onDriveImport = { runCatching { driveImport.launch(arrayOf("*/*")) } },
         onOpenDrive = {
             val launch = context.packageManager.getLaunchIntentForPackage(com.scalari.fichiers.ui.GoogleDrive.PACKAGE)
@@ -264,8 +273,25 @@ fun HomeContent(
                 modifier = Modifier.weight(1f), onClick = actions.onOpenDrive, onLongClick = null,
             )
         }
+        if (actions.otherClouds.isNotEmpty()) {
+            Row(
+                Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Aussi :",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                for (app in actions.otherClouds) {
+                    androidx.compose.material3.TextButton(onClick = { actions.onOpenCloud(app.pkg) }) { Text(app.name) }
+                }
+            }
+        }
         Text(
-            "Les fichiers importés arrivent dans Téléchargements. Pour envoyer : dans l'explorateur, sélectionnez des fichiers → Plus → Envoyer vers Google Drive.",
+            if (actions.otherClouds.isEmpty()) "Les fichiers importés arrivent dans Téléchargements. Pour envoyer : dans l'explorateur, sélectionnez des fichiers → Plus → Envoyer vers Google Drive."
+            else "Importer : choisissez Drive, ${actions.otherClouds.joinToString(" ou ") { it.name }} dans le sélecteur ; les fichiers arrivent dans Téléchargements. Envoyer : sélectionnez des fichiers → Plus → Envoyer vers….",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),

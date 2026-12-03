@@ -17,6 +17,8 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert 
 - **Confidentialité** : les photos partagées perdent leur position GPS (copie temporaire, l'original reste intact ; désactivable dans les paramètres).
 - **Visionneuse de documents** intégrée, hors ligne : PDF (pages rendues par le système, zoom au pincement et double-tap), Word (.docx, .doc), Excel (.xlsx, .xls), PowerPoint (.pptx, .ppt), OpenDocument (.odt, .ods, .odp), RTF et livres EPUB (chapitres, sommaire). Recherche dans le texte. PDF protégés par mot de passe, annotation des PDF (stylo, surligneur, texte, signature à main levée) et remplissage des formulaires, enregistrés en copie ou dans le fichier d'origine (PdfBox-Android). Les documents du coffre s'ouvrent aussi sans passer par une application tierce.
 - **Éditeur de texte** intégré (txt, md, json, code…) avec enregistrement atomique.
+- **Transfert Wi-Fi par QR code** : l'autre téléphone (ou un PC), sur le même Wi-Fi, scanne le code et télécharge les fichiers choisis (dossiers en ZIP) ou en envoie (reçus dans Téléchargements/Reçus), sans installer d'appli. Adresse secrète, réseau local uniquement, arrêt à la fermeture.
+- **Clouds** : Google Drive, et OneDrive / Dropbox s'ils sont installés (ligne discrète à l'accueil, « Envoyer vers… » dans la sélection), via leurs applis.
 - **Partage**, **ouvrir avec…**, installation d'APK, **propriétés** (taille récursive, nombre de fichiers, droits).
 - Thème clair / sombre / système, couleurs dynamiques (Android 12+).
 
@@ -41,7 +43,7 @@ Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui pub
 
 - Visionneuse de documents : aperçu fidèle au contenu, pas à la mise en page. Word/OpenDocument conservent titres, styles de texte, listes, tableaux et images ; PowerPoint affiche textes et images diapositive par diapositive ; les formats 97-2003 (.doc, .xls, .ppt) n'affichent que le texte et les valeurs. Formules : valeur enregistrée dans le fichier, sans recalcul. Word/Excel/PowerPoint protégés par mot de passe non pris en charge (« Ouvrir avec… » reste disponible). Un PDF protégé annoté est enregistré en copie sans mot de passe.
 
-- Pas de FTP/SMB, pas d'accès root. Google Drive passe par l'appli Drive du téléphone.
+- Pas de FTP/SMB, pas d'accès root. Les clouds passent par leurs applis (Drive, OneDrive, Dropbox).
 - Recherche dans le contenu des PDF : Android 15 ou plus récent (API système d'extraction du texte).
 - `Android/data` et `Android/obb` restent inaccessibles sur Android 11+ (restriction système).
 - L'APK release est signé avec la clé de debug : à remplacer avant toute publication.

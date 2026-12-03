@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -172,6 +173,7 @@ private sealed interface BrowserDialog {
     data class Archive(val item: FileItem) : BrowserDialog
     data class Vault(val files: List<File>) : BrowserDialog
     data class Drop(val files: List<File>, val target: File) : BrowserDialog
+    data class Wifi(val files: List<File>) : BrowserDialog
 }
 
 /**
@@ -269,6 +271,9 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) OperationManager.importUris(uris, state.currentDir)
     }
+    // Clouds installés, relus au retour dans l'appli (installation ou désinstallation entre-temps).
+    var otherClouds by remember { mutableStateOf(com.scalari.fichiers.ui.CloudApps.installedOthers(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { otherClouds = com.scalari.fichiers.ui.CloudApps.installedOthers(context) }
     fun sendToDrive(files: List<File>) {
         when (com.scalari.fichiers.ui.GoogleDrive.upload(context, files)) {
             com.scalari.fichiers.ui.GoogleDrive.Upload.SENT -> {
@@ -394,6 +399,7 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                                 runCatching { importLauncher.launch(arrayOf("*/*")) }
                                     .onFailure { message("Sélecteur de fichiers indisponible") }
                             }
+                            MenuItem("Recevoir en Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; dialog = BrowserDialog.Wifi(emptyList()) }
                             MenuItem("Tout sélectionner", Icons.Filled.SelectAll) { menu = false; vm.selectAll() }
                             MenuItem("Propriétés du dossier", Icons.Filled.Info) {
                                 menu = false; dialog = BrowserDialog.Properties(listOf(state.currentDir))
@@ -428,6 +434,15 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
                     onToggleFavorite = { item -> vm.toggleFavorite(item.path); vm.clearSelection() },
                     onVault = { dialog = BrowserDialog.Vault(vm.selectedFiles()) },
                     onDrive = { sendToDrive(vm.selectedFiles()); vm.clearSelection() },
+                    otherClouds = otherClouds,
+                    onWifi = { dialog = BrowserDialog.Wifi(vm.selectedFiles()); vm.clearSelection() },
+                    onCloud = { app ->
+                        val files = vm.selectedFiles()
+                        vm.clearSelection()
+                        if (com.scalari.fichiers.ui.GoogleDrive.upload(context, app.pkg, files) == com.scalari.fichiers.ui.GoogleDrive.Upload.NO_FILES) {
+                            message("Les dossiers ne s'envoient pas tels quels : compressez-les d'abord (Plus → Compresser)")
+                        }
+                    },
                 )
             }
             if (c != null && !state.selectionMode) {
@@ -644,6 +659,8 @@ fun BrowserScreen(startPath: String?, openSearch: Boolean, navigator: AppNavigat
 
         is BrowserDialog.Properties -> PropertiesDialog(d.files, onDismiss = { dialog = null })
 
+        is BrowserDialog.Wifi -> com.scalari.fichiers.ui.components.WifiTransferDialog(d.files, onDismiss = { dialog = null; vm.load() })
+
         is BrowserDialog.Drop -> {
             val label = d.files.singleOrNull()?.name?.let { "« $it »" } ?: "${d.files.size} éléments"
             AlertDialog(
@@ -762,6 +779,9 @@ fun SelectionToolbar(
     onToggleFavorite: (FileItem) -> Unit,
     onVault: () -> Unit,
     onDrive: () -> Unit = {},
+    otherClouds: List<com.scalari.fichiers.ui.CloudApps.App> = emptyList(),
+    onCloud: (com.scalari.fichiers.ui.CloudApps.App) -> Unit = {},
+    onWifi: () -> Unit = {},
 ) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -797,6 +817,10 @@ fun SelectionToolbar(
                         }
                     }
                     MenuItem("Envoyer vers Google Drive", Icons.Filled.CloudUpload) { menu = false; onDrive() }
+                    for (app in otherClouds) {
+                        MenuItem("Envoyer vers ${app.name}", Icons.Filled.CloudUpload) { menu = false; onCloud(app) }
+                    }
+                    MenuItem("Envoyer en Wi-Fi (QR)", Icons.Filled.Wifi) { menu = false; onWifi() }
                     MenuItem("Mettre au coffre-fort", Icons.Filled.Lock) { menu = false; onVault() }
                     MenuItem("Compresser (ZIP)", Icons.Filled.Archive) { menu = false; onCompress() }
                     MenuItem("Propriétés", Icons.Filled.Info) { menu = false; onProperties() }
