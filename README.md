@@ -48,3 +48,7 @@ Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui pub
 - Recherche dans le contenu des PDF : Android 15 ou plus récent (API système d'extraction du texte).
 - `Android/data` et `Android/obb` restent inaccessibles sur Android 11+ (restriction système).
 - L'APK release est signé avec la clé de debug : à remplacer avant toute publication.
+
+## Licence
+
+[Licence d'usage personnel MyBlackWhite](LICENSE) : installation et usage personnel libres ; republication, version modifiée publiée ou usage commercial interdits sans autorisation. La police Inter reste sous sa propre licence ([SIL OFL 1.1](LICENSE-Inter-OFL.txt)).
