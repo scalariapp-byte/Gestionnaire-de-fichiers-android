@@ -119,8 +119,6 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
-    // Onglet de navigateur pour la connexion Microsoft (photos OneDrive).
-    implementation("androidx.browser:browser:1.8.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
 

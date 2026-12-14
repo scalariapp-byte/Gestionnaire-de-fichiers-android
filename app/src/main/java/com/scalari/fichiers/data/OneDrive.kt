@@ -1,7 +1,6 @@
 package com.scalari.fichiers.data
 
 import android.content.Context
-import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
@@ -36,14 +35,18 @@ import java.time.Instant
 /**
  * Photos OneDrive affichées directement dans l'appli, via Microsoft Graph.
  *
- * Connexion OAuth 2.0 (code + PKCE, client public, sans secret) dans un onglet du navigateur ;
- * le retour arrive sur [REDIRECT_URI] (OneDriveAuthActivity). Lecture seule (Files.Read).
+ * Connexion OAuth 2.0 (code + PKCE, client public, sans secret) dans une page web intégrée à
+ * l'appli, qui intercepte le retour sur [REDIRECT_URI]. Tout se passe dans un seul navigateur :
+ * pas d'aller-retour entre l'appli et Chrome, qui faisait perdre ses cookies à Microsoft
+ * (« contextID … did not have a matching cookie »). Lecture seule (Files.Read).
  * La liste des photos est obtenue par « delta » : un premier parcours complet, puis seulement
  * les changements ; elle est gardée en cache pour s'afficher aussitôt à l'ouverture.
  */
 object OneDrive {
     const val REDIRECT_URI = "com.scalari.fichiers://onedrive-auth"
-    private const val AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
+    // « consumers » : comptes Microsoft personnels (là où sont les photos OneDrive). Va directement
+    // sur login.live.com, sans rebond par login.microsoftonline.com.
+    private const val AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
     private const val SCOPES = "Files.Read offline_access"
     private const val GRAPH = "https://graph.microsoft.com/v1.0"
     private const val PREFS = "onedrive"
@@ -110,8 +113,12 @@ object OneDrive {
 
     // ---------- Connexion ----------
 
-    /** Ouvre la page de connexion Microsoft dans un onglet du navigateur. */
-    fun signIn(context: Context) {
+    private val _connecting = MutableStateFlow(false)
+    /** Échange du code de connexion en cours (après la page Microsoft). */
+    val connecting: StateFlow<Boolean> = _connecting.asStateFlow()
+
+    /** Adresse de la page de connexion Microsoft (nouveau défi PKCE à chaque appel). */
+    fun authorizationUrl(context: Context): String {
         val verifier = randomString(64)
         val state = randomString(24)
         prefs(context).edit().putString("pkce_verifier", verifier).putString("pkce_state", state).apply()
@@ -128,13 +135,8 @@ object OneDrive {
             .appendQueryParameter("state", state)
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "S256")
-            .appendQueryParameter("prompt", "select_account")
             .build()
-        runCatching {
-            androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, url)
-        }.onFailure {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }
+        return url.toString()
     }
 
     /** Retour de la page de connexion : échange le code contre les jetons, puis synchronise. */
@@ -150,6 +152,7 @@ object OneDrive {
             return
         }
         p.edit().remove("pkce_verifier").remove("pkce_state").apply()
+        _connecting.value = true
         scope.launch {
             runCatching {
                 saveTokens(c, postForm("$AUTHORITY/token", mapOf(
@@ -169,6 +172,7 @@ object OneDrive {
                 _account.value = Account.SignedIn(name)
                 startSync(c)
             }.onFailure { OperationManager.post("Connexion OneDrive impossible : ${it.message ?: it.javaClass.simpleName}") }
+            _connecting.value = false
         }
     }
 

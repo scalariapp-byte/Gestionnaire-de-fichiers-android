@@ -141,9 +141,19 @@ fun OneDrivePhotosScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { OneDrive.refreshAccount(context) }
     val account by OneDrive.account.collectAsStateWithLifecycle()
 
+    var loginUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    val url = loginUrl
     when (val a = account) {
         OneDrive.Account.NotConfigured -> SimpleScaffold("Photos OneDrive", onBack) { SetupContent() }
-        OneDrive.Account.SignedOut -> SimpleScaffold("Photos OneDrive", onBack) { SignInContent() }
+        OneDrive.Account.SignedOut -> if (url != null) {
+            LoginWebView(
+                url = url,
+                onRedirect = { uri -> loginUrl = null; OneDrive.handleRedirect(context, uri) },
+                onClose = { loginUrl = null },
+            )
+        } else {
+            SimpleScaffold("Photos OneDrive", onBack) { SignInContent(onSignIn = { loginUrl = OneDrive.authorizationUrl(context) }) }
+        }
         is OneDrive.Account.SignedIn -> Gallery(a.name, onBack, onOpen)
     }
 }
@@ -169,9 +179,70 @@ private fun SimpleScaffold(title: String, onBack: () -> Unit, content: @Composab
     }
 }
 
+/**
+ * Page de connexion Microsoft dans l'appli. Le retour (REDIRECT_URI?code=…) est intercepté
+ * ici et n'est jamais chargé.
+ */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun SignInContent() {
-    val context = LocalContext.current
+private fun LoginWebView(url: String, onRedirect: (android.net.Uri) -> Unit, onClose: () -> Unit) {
+    var loading by remember { mutableStateOf(true) }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Connexion Microsoft") },
+                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Annuler") } },
+            )
+        },
+    ) { padding ->
+        Box(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    android.webkit.WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = object : android.webkit.WebViewClient() {
+                            private fun intercept(u: String): Boolean {
+                                if (!u.startsWith(OneDrive.REDIRECT_URI)) return false
+                                onRedirect(android.net.Uri.parse(u))
+                                return true
+                            }
+                            override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) =
+                                intercept(request.url.toString())
+                            override fun onPageStarted(view: android.webkit.WebView, u: String, favicon: android.graphics.Bitmap?) {
+                                if (u.startsWith(OneDrive.REDIRECT_URI)) { view.stopLoading(); intercept(u) } else loading = true
+                            }
+                            override fun onPageFinished(view: android.webkit.WebView, u: String) { loading = false }
+                        }
+                        loadUrl(url)
+                    }
+                },
+                onRelease = { it.stopLoading(); it.destroy() },
+            )
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun SignInContent(onSignIn: () -> Unit) {
+    val connecting by OneDrive.connecting.collectAsStateWithLifecycle()
+    if (connecting) {
+        Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text("Connexion à OneDrive…")
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(32.dp))
         Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
@@ -184,7 +255,7 @@ private fun SignInContent() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = { OneDrive.signIn(context) }) {
+        Button(onClick = onSignIn) {
             Icon(Icons.Filled.Cloud, null, Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Text("Se connecter à OneDrive")
