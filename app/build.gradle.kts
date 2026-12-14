@@ -13,8 +13,15 @@ android {
         applicationId = "com.scalari.fichiers"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.28.0"
+        versionCode = 36
+        versionName = "1.29.0"
+
+        // Identifiant (public) de l'application Microsoft utilisée pour les photos OneDrive.
+        // Fourni par la propriété Gradle onedriveClientId ou la variable ONEDRIVE_CLIENT_ID (CI) ;
+        // s'il est vide, l'appli demande de le saisir une fois (Accueil → Photos OneDrive).
+        val onedriveClientId = (project.findProperty("onedriveClientId") as String?)
+            ?: System.getenv("ONEDRIVE_CLIENT_ID") ?: ""
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${onedriveClientId.trim()}\"")
 
     }
 
@@ -112,6 +119,8 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Onglet de navigateur pour la connexion Microsoft (photos OneDrive).
+    implementation("androidx.browser:browser:1.8.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
 

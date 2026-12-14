@@ -13,7 +13,7 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Uniquement pour vérifier et télécharger les mises à jour sur github.com. -->
+    <!-- Mises à jour (github.com) et photos OneDrive si vous connectez votre compte. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Analyse : savoir si l'application d'un APK est déjà installée. -->
@@ -45,6 +45,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Retour de la page de connexion Microsoft (photos OneDrive). -->
+        <activity
+            android:name=".OneDriveAuthActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.scalari.fichiers" android:host="onedrive-auth" />
             </intent-filter>
         </activity>
 

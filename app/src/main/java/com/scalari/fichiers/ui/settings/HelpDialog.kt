@@ -33,6 +33,7 @@ private val HELP = listOf(
     "APK" to "Avant d'installer un APK, l'appli vérifie sa signature et ses permissions sensibles.",
     "Coffre-fort" to "Fichiers chiffrés, visibles seulement après le code ou l'empreinte.",
     "Cloud" to "Accueil → Cloud : « Importer » copie des fichiers de Drive (ou autre) dans Téléchargements. Dans un dossier, menu ⋮ → « Importer ici ».",
+    "Photos OneDrive" to "Accueil → Cloud → Photos OneDrive : connectez votre compte Microsoft pour voir toutes vos photos OneDrive, classées par mois. Touchez une photo pour l'agrandir ; appui long pour en sélectionner plusieurs et les enregistrer dans Images/OneDrive. Accès en lecture seule.",
     "Plantage" to "Si l'appli s'arrête, elle propose au lancement suivant d'envoyer le rapport (avec votre accord).",
 )
 

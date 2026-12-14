@@ -231,6 +231,25 @@ private fun ImagePager(
 
 @Composable
 private fun ZoomableImage(file: File, active: Boolean, onTap: () -> Unit, onZoomChanged: (Boolean) -> Unit) {
+    ZoomableBox(key = file, active = active, onTap = onTap, onZoomChanged = onZoomChanged) {
+        AsyncImage(
+            model = file,
+            contentDescription = file.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** Zone zoomable (pincement, double-tap, déplacement) ; [content] remplit la zone. */
+@Composable
+internal fun ZoomableBox(
+    key: Any,
+    active: Boolean,
+    onTap: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
@@ -247,13 +266,10 @@ private fun ZoomableImage(file: File, active: Boolean, onTap: () -> Unit, onZoom
         return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
     }
 
-    AsyncImage(
-        model = file,
-        contentDescription = file.name,
-        contentScale = ContentScale.Fit,
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(file) {
+            .pointerInput(key) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     do {
@@ -271,7 +287,7 @@ private fun ZoomableImage(file: File, active: Boolean, onTap: () -> Unit, onZoom
                     } while (event.changes.any { it.pressed })
                 }
             }
-            .pointerInput(file) {
+            .pointerInput(key) {
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = { tap ->
@@ -293,6 +309,5 @@ private fun ZoomableImage(file: File, active: Boolean, onTap: () -> Unit, onZoom
                 translationX = offset.x
                 translationY = offset.y
             },
-    )
+    ) { content() }
 }
-

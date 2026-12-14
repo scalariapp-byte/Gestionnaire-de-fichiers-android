@@ -46,6 +46,7 @@ jobs:
       - name: Build APK (debug + release)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ONEDRIVE_CLIENT_ID: ${{ vars.ONEDRIVE_CLIENT_ID || secrets.ONEDRIVE_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug assembleRelease

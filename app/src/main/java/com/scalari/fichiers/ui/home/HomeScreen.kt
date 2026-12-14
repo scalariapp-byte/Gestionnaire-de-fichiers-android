@@ -157,6 +157,8 @@ class HomeActions(
     /** Autres clouds installés (OneDrive, Dropbox) : affichés en une ligne discrète. */
     val otherClouds: List<com.scalari.fichiers.ui.CloudApps.App> = emptyList(),
     val onOpenCloud: (String) -> Unit = {},
+    /** Galerie des photos OneDrive, intégrée à l'appli. */
+    val onOneDrivePhotos: () -> Unit = {},
     val recentFolders: List<String> = emptyList(),
     /** Déplace les photos de l'appareil photo : vers la carte SD (true) ou vers le stockage interne. */
     val onMovePhotos: (toSd: Boolean, sd: StorageRoot) -> Unit = { _, _ -> },
@@ -205,6 +207,7 @@ fun HomeScreen(navigator: AppNavigator) {
         },
         otherClouds = otherClouds,
         onOpenCloud = { com.scalari.fichiers.ui.CloudApps.open(context, it) },
+        onOneDrivePhotos = navigator::oneDrivePhotos,
         onDriveImport = { runCatching { driveImport.launch(arrayOf("*/*")) } },
         onOpenDrive = {
             val launch = context.packageManager.getLaunchIntentForPackage(com.scalari.fichiers.ui.GoogleDrive.PACKAGE)
@@ -316,6 +319,13 @@ fun HomeContent(
                     onClick = actions.onDriveImport,
                     label = { Text("Importer") },
                     leadingIcon = { Icon(Icons.Filled.CloudDownload, null, Modifier.size(18.dp)) },
+                )
+            }
+            item {
+                androidx.compose.material3.AssistChip(
+                    onClick = actions.onOneDrivePhotos,
+                    label = { Text("Photos OneDrive") },
+                    leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp)) },
                 )
             }
             item {

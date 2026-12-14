@@ -1,6 +1,6 @@
 # Gestionnaire de fichiers — Android
 
-Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert uniquement aux mises à jour (GitHub) ; vos fichiers ne quittent pas l'appareil.
+Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert aux mises à jour (GitHub) et, si vous connectez votre compte, aux photos OneDrive ; vos fichiers ne quittent pas l'appareil.
 
 ## Fonctions
 
@@ -19,6 +19,7 @@ Application Android native (Kotlin, Jetpack Compose, Material 3). Internet sert 
 - **Éditeur de texte** intégré (txt, md, json, code…) avec enregistrement atomique.
 - **Transfert Wi-Fi par QR code** : l'autre téléphone (ou un PC), sur le même Wi-Fi, scanne le code et télécharge les fichiers choisis (dossiers en ZIP) ou en envoie (reçus dans Téléchargements/Reçus), sans installer d'appli. Adresse secrète, réseau local uniquement, arrêt à la fermeture.
 - **Clouds** : Google Drive, et OneDrive / Dropbox s'ils sont installés (ligne discrète à l'accueil, « Envoyer vers… » dans la sélection), via leurs applis.
+- **Photos OneDrive** (v1.29) : toutes les photos du OneDrive affichées dans l'appli (Accueil → Cloud → Photos OneDrive), classées par mois, vignettes en cache, visionneuse avec zoom, partage et enregistrement dans `Images/OneDrive` (une ou plusieurs à la fois). Connexion Microsoft en lecture seule (OAuth + PKCE, Microsoft Graph `Files.Read`) ; après le premier parcours, seules les modifications sont rechargées.
 - **v1.27** : sélection d'une plage (appui long), vues Galerie et Liste compacte, dossiers récents ; copies en file d'attente avec pause, vitesse et temps restant ; ZIP protégés AES-256 et extraction ZIP/7z avec mot de passe ; documents : mode nuit, taille du texte, impression / PDF, statistiques ; photos interne ⇄ carte SD ; contrôle des APK (signature, permissions) ; envoi Bluetooth et e-mail (compression auto) ; éjection ; rapport de plantage ; aide intégrée.
 - **Partage**, **ouvrir avec…**, installation d'APK, **propriétés** (taille récursive, nombre de fichiers, droits).
 - Thème clair / sombre / système, couleurs dynamiques (Android 12+).
@@ -33,6 +34,13 @@ Prérequis : JDK 17, Android SDK (plateforme 35).
 ```
 
 Chaque push déclenche GitHub Actions (`.github/workflows/android.yml`), qui publie les APK en artefact `fichiers-apk`.
+
+## Photos OneDrive : identifiant Microsoft
+
+Microsoft exige que l'appli soit déclarée (gratuit) : sur portal.azure.com → « Inscriptions d'applications » → « Nouvelle inscription », comptes Microsoft personnels, URI de redirection « Client public/natif (mobile et bureau) » = `com.scalari.fichiers://onedrive-auth`. L'« ID d'application (client) » obtenu peut être :
+
+- saisi une fois dans l'appli (Accueil → Photos OneDrive) ;
+- ou intégré au build : variable de dépôt GitHub `ONEDRIVE_CLIENT_ID` (Settings → Secrets and variables → Actions → Variables), ou `./gradlew assembleDebug -PonedriveClientId=…`.
 
 ## Autorisations
 

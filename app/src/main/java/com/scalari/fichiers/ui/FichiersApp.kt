@@ -89,6 +89,8 @@ object Routes {
     const val TAB_RECENT = "recent"
     const val TRASH = "trash"
     const val SETTINGS = "settings"
+    const val ONEDRIVE = "onedrive"
+    const val ONEDRIVE_PHOTO = "onedrive/photo?id={id}"
 
     fun browser(path: String?, search: Boolean = false) =
         "browser?path=${Uri.encode(path ?: "")}&search=$search"
@@ -142,6 +144,8 @@ class AppNavigator(private val nav: NavHostController) {
     }
     fun trash() = nav.navigate(Routes.TRASH)
     fun settings() = nav.navigate(Routes.SETTINGS)
+    fun oneDrivePhotos() = nav.navigate(Routes.ONEDRIVE) { launchSingleTop = true }
+    fun oneDrivePhoto(id: String) = nav.navigate("onedrive/photo?id=${Uri.encode(id)}")
 }
 
 @Composable
@@ -214,7 +218,8 @@ private fun AppNavHost() {
         bottomBar = {
             Column {
                 val showMini = playerState.hasMedia && !playerState.isVideo &&
-                    entry?.destination?.route != Routes.PLAYER && entry?.destination?.route != Routes.IMAGE
+                    entry?.destination?.route != Routes.PLAYER && entry?.destination?.route != Routes.IMAGE &&
+                    entry?.destination?.route != Routes.ONEDRIVE_PHOTO
                 AnimatedVisibility(visible = showMini, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                     Box(if (currentTab == null) Modifier.navigationBarsPadding() else Modifier) {
                         MiniPlayer(
@@ -331,6 +336,12 @@ private fun AppNavHost() {
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = navigator::back)
+        }
+        composable(Routes.ONEDRIVE) {
+            com.scalari.fichiers.ui.onedrive.OneDrivePhotosScreen(onBack = navigator::back, onOpen = navigator::oneDrivePhoto)
+        }
+        composable(Routes.ONEDRIVE_PHOTO, arguments = listOf(navArgument("id") { type = NavType.StringType; defaultValue = "" })) { e ->
+            com.scalari.fichiers.ui.onedrive.OneDrivePhotoViewer(e.arguments?.getString("id").orEmpty(), onBack = navigator::back)
         }
     }
     }

@@ -91,6 +91,11 @@ object OperationManager {
         while (paused) kotlinx.coroutines.delay(200)
     }
 
+    /** Message court affiché en bas de l'écran. */
+    fun post(message: String) {
+        _messages.tryEmit(message)
+    }
+
     fun notifyChanged() {
         _changes.tryEmit(Unit)
     }
